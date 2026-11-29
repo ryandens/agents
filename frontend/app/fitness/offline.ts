@@ -1,3 +1,4 @@
+import { followQueuedWrite, OperationStatusError } from "../components/writeOperation";
 import { changeLog, type LocalLog, type Mutation } from "./database";
 import { json, type BodyWeight, type Exercise, type Summary, type Workout } from "./types";
 
@@ -80,6 +81,13 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try { response = await fetch(url, {...init, cache:"no-store", signal:AbortSignal.timeout(6000)}); }
   catch {throw new SyncError("API unreachable. Saved on this device; reconnect to your VPN to sync.");}
+  try {
+    response = await followQueuedWrite(response);
+  } catch (error) {
+    if (!(error instanceof OperationStatusError)) throw error;
+    const message = error.status === 401 ? "Sign in again to sync. Your local workouts are safe." : error.message;
+    throw new SyncError(message, error.status);
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new SyncError(response.status === 401 ? "Sign in again to sync. Your local workouts are safe." :
@@ -117,7 +125,7 @@ export function syncLog(owner: string): Promise<void> {
       log.workouts = workouts; log.exercises = exercises; log.bodyWeights = bodyWeights; log.lastSync = new Date().toISOString();
     });
   };
-  const promise = (navigator.locks ? navigator.locks.request("fitness-sync-" + owner, run) : run())
+  const promise = (navigator.locks ? navigator.locks.request<void>("fitness-sync-" + owner, run) : run())
     .finally(() => flights.delete(owner));
   flights.set(owner,promise);
   return promise;

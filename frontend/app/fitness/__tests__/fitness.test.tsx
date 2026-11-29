@@ -72,6 +72,20 @@ it("opens local history while the API is unreachable", async () => {
   expect(screen.queryByText(/fictional workout|Import demo/i)).not.toBeInTheDocument();
 });
 
+it("restores the body weight tab when opening the refresh URL", async () => {
+  const previousUrl = window.location.href;
+  window.history.replaceState({}, "", "/fitness/?view=weight");
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+  try {
+    render(<FitnessPage />);
+    expect(screen.getByRole("button", { name: "Refresh app" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Body weight" }))
+      .toHaveAttribute("aria-pressed", "true");
+  } finally {
+    window.history.replaceState({}, "", previousUrl);
+  }
+});
+
 it("repeats recorded values explicitly but does not copy failure or set notes", async () => {
   render(<WorkoutForm owner="test-user" exercises={[{id:"press",name:"Press"}]} onSaved={vi.fn()} onCancel={vi.fn()}/>);
   fireEvent.click(screen.getByRole("button",{name:"Press"}));
@@ -265,7 +279,7 @@ it("waits for the server before reporting a successful save", async () => {
   expect(log.queue).toHaveLength(0);
 });
 
-it("loads server history before displaying the recovery copy", async () => {
+it("displays local history while the initial sync is still pending", async () => {
   let finish!: () => void;
   vi.stubGlobal("fetch",vi.fn(async (url: string) => {
     if (url === "/api/auth/me") {
@@ -276,9 +290,9 @@ it("loads server history before displaying the recovery copy", async () => {
   }));
   render(<FitnessPage/>);
   expect(screen.getByText("Loading workouts…")).toBeInTheDocument();
-  expect(screen.getByText("+ Log workout")).toBeDisabled();
+  expect(await screen.findByText(/No workouts yet/)).toBeInTheDocument();
+  expect(screen.getByText("+ Log workout")).toBeEnabled();
   await waitFor(() => expect(finish).toBeDefined());
   finish();
-  expect(await screen.findByText(/No workouts yet/)).toBeInTheDocument();
   expect(screen.getByLabelText("Connection and backup status")).not.toHaveAttribute("open");
 });

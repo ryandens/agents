@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import logging
@@ -5,6 +6,7 @@ import os
 import secrets
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from datetime import date, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal, cast
@@ -14,10 +16,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import anthropic
 from anthropic.types import MessageParam
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers
 from starlette.middleware.sessions import SessionMiddleware
@@ -29,9 +31,10 @@ from auth import authenticated
 from browser_history import SiteVisit
 from browser_history_store import BrowserHistoryStore
 from chat_workouts import WORKOUT_TOOL, WorkoutToolSession
-from fitness import WorkoutRecordingContext
+from fitness import WorkoutLogInput, WorkoutRecordingContext
 from fitness_api import router as fitness_router
 from fitness_store import FitnessStore
+from operations import Operations, accept_write, defer_write
 from pantry import PantryItem, PantryItemCreate, PantryItemUpdate, StorageLocation
 from pantry_store import PantryStore
 from reddit import RedditReport, RedditVisits
@@ -78,12 +81,16 @@ STATIC_DIR = (
 pool: ConnectionPool | None = None
 pantry_store: PantryStore | None = None
 browser_history_store: BrowserHistoryStore | None = None
+operations: Operations | None = None
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    global pool, pantry_store, browser_history_store
+    global pool, pantry_store, browser_history_store, operations
 
+    queue_path = os.environ.get("WRITE_QUEUE_PATH")
+    operations = Operations(Path(queue_path)) if queue_path else None
+    stop = asyncio.Event()
     pool = db.open_pool()
     # No schema creation here on purpose. Migrations are a separate deploy step run by a
     # role that owns the schema; this process connects with DML rights only, so it could
@@ -92,13 +99,53 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     pantry_store = PantryStore(pool)
     browser_history_store = BrowserHistoryStore(pool)
     logger.info("connected to the pantry database")
+    worker = (
+        asyncio.create_task(process_operations(operations, pool, stop))
+        if operations is not None
+        else None
+    )
     try:
         yield
     finally:
+        if worker is not None:
+            stop.set()
+            if operations is not None:
+                await report_pending_operations(operations)
+            await worker
+        operations = None
         pantry_store = None
         browser_history_store = None
         pool.close()
         pool = None
+
+
+async def report_pending_operations(queue: Operations) -> None:
+    try:
+        count = await asyncio.to_thread(queue.pending_count)
+    except Exception:
+        logger.exception("could not count pending writes during shutdown")
+        return
+    if count:
+        logger.warning(
+            "shutting down with %d pending writes on local disk; "
+            "they resume on this host and are lost if the instance is removed",
+            count,
+        )
+
+
+async def process_operations(
+    queue: Operations, database: ConnectionPool, stop: asyncio.Event
+):
+    while not stop.is_set():
+        try:
+            if await asyncio.to_thread(
+                queue.process_next, database, dispatch_operation
+            ):
+                continue
+        except Exception:
+            logger.exception("local write queue processing failed")
+        if not stop.is_set():
+            await asyncio.sleep(2)
 
 
 def store() -> PantryStore:
@@ -179,6 +226,19 @@ class LimitRequestBody:
 app = FastAPI(lifespan=lifespan)
 
 
+@app.exception_handler(PoolTimeout)
+async def database_pool_timeout(request: Request, exc: PoolTimeout) -> JSONResponse:
+    logger.warning(
+        "database connection unavailable for %s %s", request.method, request.url.path
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "The database is temporarily unavailable. Please try again."
+        },
+    )
+
+
 @app.middleware("http")
 async def frontend_cache_headers(request: Request, call_next):
     """Revalidate frontend HTML while retaining Next's immutable build assets."""
@@ -221,6 +281,35 @@ app.include_router(fitness_router)
 
 # Depends() called in an argument default trips B008, so carry it in the type.
 AuthenticatedUser = Annotated[dict, Depends(authenticated)]
+
+
+def operation_actor(user: dict) -> str:
+    kind = "service" if user.get("service_account") else "user"
+    return f"{kind}:{user['sub']}"
+
+
+def run_write(user: dict, kind: str, payload: dict, action):
+    return defer_write(operations, operation_actor(user), kind, payload, action)
+
+
+PantryWriteKey = Annotated[UUID | None, Header(alias="Idempotency-Key")]
+
+
+def run_pantry_write(user: dict, kind: str, payload: dict, action, key: UUID | None):
+    if operations is not None:
+        return accept_write(operations, operation_actor(user), kind, payload, key)
+    return action()
+
+
+@app.get("/api/operations/{operation_id}")
+def operation_status(operation_id: UUID, user: AuthenticatedUser):
+    if operations is None:
+        raise HTTPException(404, "Operation not found")
+    return JSONResponse(
+        content=operations.status(operation_actor(user), operation_id),
+        headers={"Cache-Control": "no-store"},
+    )
+
 
 client = anthropic.AsyncAnthropic()
 
@@ -310,7 +399,15 @@ async def ui_message_stream(
                     continue
                 result = await workouts.execute(block.name, block.input)
                 failed = "error" in result
-                if not failed:
+                if result.get("status") == "pending":
+                    yield sse(
+                        {
+                            "type": "data-workout-pending",
+                            "id": result["id"],
+                            "data": result,
+                        }
+                    )
+                elif not failed:
                     yield sse(
                         {
                             "type": "data-workout-saved",
@@ -394,11 +491,12 @@ async def chat(request: ChatRequest, user: AuthenticatedUser):
     if not user_messages:
         raise HTTPException(422, "Send a message first")
     # Keep the pasted log when later user turns supply its date or other details.
-    # A saved receipt starts a new log, excluding already-recorded sessions.
+    # An accepted write starts a new log, including when it is queued.
     source_messages = []
     for message in request.messages:
         if message.role == "assistant" and any(
-            part.type == "data-workout-saved" for part in message.parts
+            part.type in {"data-workout-saved", "data-workout-pending"}
+            for part in message.parts
         ):
             source_messages.clear()
         elif message.role == "user" and message.text():
@@ -412,9 +510,20 @@ async def chat(request: ChatRequest, user: AuthenticatedUser):
     message_id = (
         user_messages[-1].id or hashlib.sha256(source_note.encode()).hexdigest()
     )
+    context = WorkoutRecordingContext(user["sub"], message_id, source_note)
+    store = FitnessStore(pool) if pool else None
+
+    def record_workout(data):
+        result = run_write(
+            user,
+            "fitness.chat",
+            {"data": data.model_dump(mode="json"), "context": asdict(context)},
+            lambda: store.record_from_chat(data, context),
+        )
+        return json.loads(result.body) if isinstance(result, JSONResponse) else result
+
     workouts = WorkoutToolSession(
-        FitnessStore(pool) if pool else None,
-        WorkoutRecordingContext(user["sub"], message_id, source_note),
+        record_workout if store is not None else None,
         datetime.now(zone).date().isoformat(),
         request.timezone,
     )
@@ -437,8 +546,19 @@ def list_pantry(
 
 
 @app.post("/api/pantry", response_model=PantryItem, status_code=201)
-def create_pantry_item(data: PantryItemCreate, _: AuthenticatedUser, pantry: Pantry):
-    return pantry.create_item(data)
+def create_pantry_item(
+    data: PantryItemCreate,
+    user: AuthenticatedUser,
+    pantry: Pantry,
+    key: PantryWriteKey = None,
+):
+    return run_pantry_write(
+        user,
+        "pantry.create",
+        data.model_dump(mode="json"),
+        lambda: pantry.create_item(data),
+        key,
+    )
 
 
 @app.get("/api/pantry/{item_id}", response_model=PantryItem)
@@ -451,8 +571,22 @@ def get_pantry_item(item_id: UUID, _: AuthenticatedUser, pantry: Pantry):
 
 @app.patch("/api/pantry/{item_id}", response_model=PantryItem)
 def update_pantry_item(
-    item_id: UUID, data: PantryItemUpdate, _: AuthenticatedUser, pantry: Pantry
+    item_id: UUID,
+    data: PantryItemUpdate,
+    user: AuthenticatedUser,
+    pantry: Pantry,
+    key: PantryWriteKey = None,
 ):
+    return run_pantry_write(
+        user,
+        "pantry.update",
+        {"id": str(item_id), "data": data.model_dump(mode="json", exclude_unset=True)},
+        lambda: update_pantry(pantry, item_id, data),
+        key,
+    )
+
+
+def update_pantry(pantry, item_id, data):
     item = pantry.update_item(item_id, data)
     if item is None:
         raise HTTPException(status_code=404, detail="Item not found")
@@ -460,14 +594,26 @@ def update_pantry_item(
 
 
 @app.delete("/api/pantry/{item_id}", status_code=204)
-def delete_pantry_item(item_id: UUID, _: AuthenticatedUser, pantry: Pantry):
+def delete_pantry_item(
+    item_id: UUID, user: AuthenticatedUser, pantry: Pantry, key: PantryWriteKey = None
+):
+    return run_pantry_write(
+        user,
+        "pantry.delete",
+        {"id": str(item_id)},
+        lambda: delete_pantry(pantry, item_id),
+        key,
+    )
+
+
+def delete_pantry(pantry, item_id):
     if not pantry.delete_item(item_id):
         raise HTTPException(status_code=404, detail="Item not found")
 
 
 @app.post("/api/browser-history", status_code=201)
 def record_browser_history(
-    visits: list[SiteVisit], _: AuthenticatedUser, history: History
+    visits: list[SiteVisit], user: AuthenticatedUser, history: History
 ) -> dict:
     """Accept a batch of browser visits.
 
@@ -483,6 +629,15 @@ def record_browser_history(
                 f"{MAX_VISITS_PER_REQUEST}; send them in smaller batches"
             ),
         )
+    return run_write(
+        user,
+        "history.record",
+        {"visits": [visit.model_dump(mode="json") for visit in visits]},
+        lambda: record_visits(history, visits),
+    )
+
+
+def record_visits(history, visits):
     stored = history.record_visits(visits)
     return {"received": len(visits), "stored": stored}
 
@@ -576,6 +731,36 @@ def list_reddit_visits(
             status_code=400, detail="day is outside the requested range"
         )
     return history.reddit_visits(start, end, tz, subreddit, day, limit, offset)
+
+
+def dispatch_operation(kind, payload, actor, transaction):
+    if kind == "pantry.create":
+        return 201, PantryStore(transaction).create_item(
+            PantryItemCreate.model_validate(payload)
+        )
+    if kind == "pantry.update":
+        return 200, update_pantry(
+            PantryStore(transaction),
+            UUID(payload["id"]),
+            PantryItemUpdate.model_validate(payload["data"]),
+        )
+    if kind == "pantry.delete":
+        return 204, delete_pantry(PantryStore(transaction), UUID(payload["id"]))
+    if kind == "history.record":
+        return 201, record_visits(
+            BrowserHistoryStore(transaction),
+            [SiteVisit.model_validate(visit) for visit in payload["visits"]],
+        )
+    if kind == "fitness.chat":
+        return 201, FitnessStore(transaction).record_from_chat(
+            WorkoutLogInput.model_validate(payload["data"]),
+            WorkoutRecordingContext(**payload["context"]),
+        )
+    from fitness_api import dispatch_fitness_operation
+
+    return dispatch_fitness_operation(
+        kind, payload, actor.split(":", 1)[1], FitnessStore(transaction)
+    )
 
 
 # Register the export as low-priority routes so API paths continue to take precedence.

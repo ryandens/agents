@@ -127,6 +127,32 @@ describe("PantryForm", () => {
     await waitFor(() => expect(screen.getByText("Validation failed")).toBeInTheDocument());
   });
 
+  it("keeps the draft after a 503 and submits it again on user retry", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        json: async () => ({ detail: "The database is temporarily unavailable." }),
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => SAVED });
+    vi.stubGlobal("fetch", fetch);
+    const onSaved = vi.fn();
+    render(<PantryForm onSaved={onSaved} onClose={vi.fn()} />);
+
+    const name = screen.getByPlaceholderText("e.g. Whole milk");
+    fireEvent.change(name, { target: { value: "Olive oil" } });
+    const submit = screen.getByRole("button", { name: "Add item" });
+    fireEvent.click(submit);
+
+    expect(await screen.findByText("The database is temporarily unavailable.")).toBeInTheDocument();
+    expect(name).toHaveValue("Olive oil");
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(onSaved).not.toHaveBeenCalled();
+    fireEvent.click(submit);
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(SAVED));
+    expect(fetch.mock.calls[1]).toEqual(fetch.mock.calls[0]);
+  });
+
   it("calls onClose when Cancel is clicked", () => {
     const onClose = vi.fn();
     render(<PantryForm onSaved={vi.fn()} onClose={onClose} />);

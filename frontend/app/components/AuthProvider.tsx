@@ -51,6 +51,8 @@ function cachedIdentity(): User | null {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [checked, setChecked] = useState(false);
+  const [sessionUnavailable, setSessionUnavailable] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -69,24 +71,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // every API request still requires the real HttpOnly session.
     const offlineFitness = window.location.pathname.replace(/\/$/, "") === "/fitness";
     const cached = offlineFitness ? cachedIdentity() : null;
+    let cancelled = false;
     fetch('/api/auth/me', {cache:"no-store", signal:AbortSignal.timeout(6000)})
       .then(async res => {
+        if (cancelled) return;
         if (!res.ok) {
           // A rejected session requires sign-in; only server/network failures
           // may fall back to the cached local profile.
-          setUser(res.status >= 500 ? cached : null);
+          if (res.status >= 500) throw new Error('Session check unavailable');
+          setUser(null);
           return;
         }
         const current = await res.json();
+        if (cancelled) return;
         try { localStorage.setItem(OFFLINE_IDENTITY, JSON.stringify(current)); } catch { /* Local storage can be unavailable. */ }
         setUser(current);
       })
-      .catch(() => { setUser(cached); })
+      .catch(() => {
+        if (cancelled) return;
+        setUser(cached);
+        setSessionUnavailable(cached === null);
+      })
       .finally(() => {
+        if (cancelled) return;
         if (reason) setError(ERROR_MESSAGES[reason] ?? 'Sign-in failed. Please try again.');
         setChecked(true);
       });
-  }, []);
+    return () => { cancelled = true; };
+  }, [attempt]);
 
   const signOut = useCallback(async () => {
     try {
@@ -102,7 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (!checked) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-stone-50 dark:bg-stone-950">
-        <p className="text-xs text-stone-400">Loading…</p>
+        <p className="text-sm text-stone-500" role="status">Loading…</p>
       </div>
     );
   }
@@ -116,21 +128,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             <h1 className="text-2xl font-semibold text-stone-900 dark:text-stone-50">
               Kitchen Agent
             </h1>
-            <p className="text-sm text-stone-500 dark:text-stone-400 mt-1">Sign in to continue</p>
+            <p className="text-sm text-stone-500 dark:text-stone-400 mt-1">
+              {sessionUnavailable ? 'Unable to check your session.' : 'Sign in to continue'}
+            </p>
           </div>
           {error && (
             <p className="text-sm text-red-600 dark:text-red-400 max-w-xs" role="alert">
               {error}
             </p>
           )}
-          {/* A plain link, not fetch: the backend answers with a 302 to Google, which
-              the browser must follow as a top-level navigation. */}
-          <a
-            href="/api/auth/login"
-            className="px-5 py-2.5 rounded-full border border-stone-300 dark:border-stone-700 text-sm font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
-          >
-            Sign in with Google
-          </a>
+          {sessionUnavailable ? (
+            <button
+              type="button"
+              onClick={() => {
+                setChecked(false);
+                setSessionUnavailable(false);
+                setAttempt((previous) => previous + 1);
+              }}
+              className="px-5 py-2.5 rounded-full border border-stone-300 dark:border-stone-700 text-sm font-medium"
+            >
+              Retry
+            </button>
+          ) : (
+            <a
+              href="/api/auth/login"
+              className="px-5 py-2.5 rounded-full border border-stone-300 dark:border-stone-700 text-sm font-medium text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+            >
+              Sign in with Google
+            </a>
+          )}
         </div>
       </div>
     );

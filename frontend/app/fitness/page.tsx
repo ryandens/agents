@@ -17,6 +17,14 @@ export default function FitnessPage() {
   return <FitnessLog key={user.sub} owner={user.sub} />;
 }
 
+type FitnessView = "workouts" | "progress" | "weight";
+
+function initialView(): FitnessView {
+  if (typeof window === "undefined") return "workouts";
+  const view = new URLSearchParams(window.location.search).get("view");
+  return view === "progress" || view === "weight" ? view : "workouts";
+}
+
 function FitnessLog({owner}: {owner:string}) {
   const { requestConfirmation, confirmationDialog } = useConfirmation();
   const [log, setLog] = useState(emptyLog);
@@ -28,20 +36,21 @@ function FitnessLog({owner}: {owner:string}) {
   const [editing, setEditing] = useState<Workout | "new" | null>(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("");
-  const [view,setView] = useState<"workouts" | "progress" | "weight">("workouts");
+  const [view,setView] = useState<FitnessView>(initialView);
   const workouts = [...log.workouts].sort((a,b) => b.performed_on.localeCompare(a.performed_on));
   const exercises = log.exercises;
   const summary = localSummary(log);
   useEffect(() => {
     let cancelled = false;
-    let initialRequestComplete = false;
-    const read = () => !initialRequestComplete ? Promise.resolve() : changeLog(owner).then(data => {
+    let hasStartedSync = false;
+    const read = () => changeLog(owner).then(data => {
       if (!cancelled) { setLog(data); setLoading(false); }
     }).catch(() => {
       if (!cancelled) { setError("Local storage is unavailable. Workouts cannot be safely saved on this device."); setLoading(false); }
     });
     const sync = async () => {
-      if (document.visibilityState === "hidden" && initialRequestComplete) return;
+      if (document.visibilityState === "hidden" && hasStartedSync) return;
+      hasStartedSync = true;
       if (!cancelled) setSyncStatus("Checking connection…");
       try {
         await syncLog(owner);
@@ -52,9 +61,9 @@ function FitnessLog({owner}: {owner:string}) {
           setSyncError(e instanceof SyncError ? e : null);
         }
       }
-      initialRequestComplete = true;
       await read();
     };
+    void read();
     void sync();
     window.addEventListener("fitness-local-change",read);
     window.addEventListener("fitness-sync",sync);
@@ -71,20 +80,31 @@ function FitnessLog({owner}: {owner:string}) {
       document.removeEventListener("visibilitychange",sync);
     };
   }, [owner]);
-  function reload() { window.dispatchEvent(new Event("fitness-sync")); }
+  function requestSync() { window.dispatchEvent(new Event("fitness-sync")); }
+
+  function refreshApp() {
+    const url = new URL(window.location.href);
+    if (view === "workouts") url.searchParams.delete("view");
+    else url.searchParams.set("view", view);
+    window.history.replaceState(window.history.state, "", url);
+    window.location.reload();
+  }
   return <main className="fitness mx-auto w-full max-w-5xl px-4 sm:px-8 py-8 space-y-6">
     {confirmationDialog}
     <header hidden={!!editing} className={editing ? "hidden" : "flex flex-wrap justify-between gap-4 items-start"}>
       <div><p className="text-xs uppercase tracking-widest text-emerald-700 dark:text-emerald-400 font-semibold">Your training log</p><h1 className="text-3xl font-semibold mt-2">Fitness</h1><p className="text-stone-500 mt-2">Track workouts, body weight, and progress.</p></div>
-      {!editing && view === "workouts" && <button className="fitness-primary" disabled={loading} onClick={() => setEditing(log.draft ?? "new")}>{log.draft ? "Resume draft" : "+ Log workout"}</button>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={refreshApp}>Refresh app</button>
+        {!editing && view === "workouts" && <button className="fitness-primary" disabled={loading} onClick={() => setEditing(log.draft ?? "new")}>{log.draft ? "Resume draft" : "+ Log workout"}</button>}
+      </div>
     </header>
-    {error && <div role="alert" className="fitness-card text-red-600">{error} <button onClick={reload}>Retry</button></div>}
+    {error && <div role="alert" className="fitness-card text-red-600">{error} <button onClick={requestSync}>Retry</button></div>}
     {notice && <p role="status">{notice}</p>}
-    {loading ? <p role="status">Loading workouts…</p> : editing ? <WorkoutForm owner={owner} initial={editing === "new" ? undefined : editing} exercises={exercises} workouts={log.workouts} onCancel={() => setEditing(null)} onSaved={pendingReason => {setEditing(null); setNotice(pendingReason ? `Workout saved on this device; server save pending. ${pendingReason}` : "Workout saved."); reload();}} /> : <>
+    {loading ? <p role="status">Loading workouts…</p> : editing ? <WorkoutForm owner={owner} initial={editing === "new" ? undefined : editing} exercises={exercises} workouts={log.workouts} onCancel={() => setEditing(null)} onSaved={pendingReason => {setEditing(null); setNotice(pendingReason ? `Workout saved on this device; server save pending. ${pendingReason}` : "Workout saved."); requestSync();}} /> : <>
       <nav className="flex flex-wrap gap-2" aria-label="Fitness views">
         {([['workouts','Workouts'],['progress','Exercise progress'],['weight','Body weight']] as const).map(([key,label]) => <button key={key} className={view === key ? "fitness-primary" : ""} aria-pressed={view === key} onClick={() => setView(key)}>{label}</button>)}
       </nav>
-      {view === "weight" && <BodyWeightLog owner={owner} log={log} onChange={reload}/>}
+      {view === "weight" && <BodyWeightLog owner={owner} log={log} onChange={requestSync}/>}
       {view === "progress" && <ExerciseProgress workouts={log.workouts} exercises={exercises}/>}
       {view === "workouts" && <>
       {log.draft && <div className="fitness-card flex flex-wrap gap-3 items-center"><p>You have an unfinished workout saved on this device.</p><button onClick={() => setEditing(log.draft)}>Resume draft</button><button onClick={async () => {
@@ -106,7 +126,7 @@ function FitnessLog({owner}: {owner:string}) {
             await deleteWorkout(owner,w);
             try {await savePendingChanges(owner); setNotice("Workout deleted.");}
             catch(e) {setNotice(`Deletion saved on this device; server update pending. ${(e as Error).message}`);}
-            reload();
+            requestSync();
           } catch(e) {setError((e as Error).message);} finally {setBusy(false);}
         }}>Delete</button></div></div>
         {log.queue.some(m => "workout" in m && m.workout.id === w.id) && <p className="text-sm text-amber-700 dark:text-amber-400">Saved on this device · pending sync</p>}
@@ -136,7 +156,7 @@ function FitnessLog({owner}: {owner:string}) {
       <p className="text-sm text-stone-500">{syncStatus}</p>
       {log.lastSync && <p className="text-xs text-stone-500">Last synced {new Date(log.lastSync).toLocaleString()}</p>}
       <div className="flex flex-wrap gap-2">
-        <button onClick={reload}>Sync now</button>
+        <button onClick={requestSync}>Sync now</button>
         <button onClick={() => downloadBackup(log)}>Export local backup</button>
         {syncError?.status === 401 && <a href="/api/auth/login" className="underline p-2">Sign in to sync</a>}
       </div>
@@ -145,7 +165,7 @@ function FitnessLog({owner}: {owner:string}) {
         <p>Another device changed this workout. You can use the server version, or keep a separate copy if your local workout still exists.</p>
         <div className="flex flex-wrap gap-2">{(log.workouts.some(w => w.id === (syncError.mutation && "workout" in syncError.mutation ? syncError.mutation?.workout.id : undefined)) ? [true,false] : [false]).map(copy => <button key={String(copy)} onClick={async () => {
           if (!copy && !(await requestConfirmation("Discard the queued local changes for this workout and use the server version?"))) return;
-          try {await resolveConflict(owner,syncError.mutation!,copy); setSyncError(null); reload();}
+          try {await resolveConflict(owner,syncError.mutation!,copy); setSyncError(null); requestSync();}
           catch(e) {setError((e as Error).message);}
         }}>{copy ? "Keep local as a new workout" : "Use server version"}</button>)}</div>
       </div>}

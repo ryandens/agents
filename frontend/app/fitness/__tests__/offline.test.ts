@@ -1,6 +1,6 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { changeLog, emptyLog, type LocalLog } from "../database";
-import { ensureLibraryExercise, createExercise, deleteWorkout, localSummary, resolveConflict, saveWorkout, syncLog } from "../offline";
+import { ensureLibraryExercise, createExercise, deleteWorkout, localSummary, resolveConflict, saveWorkout, syncLog, request } from "../offline";
 import { newSet, type Workout } from "../types";
 
 vi.mock("../database", async importOriginal => {
@@ -132,4 +132,22 @@ it("registers an offline library selection only once, independently per account"
   expect((await changeLog("b")).exercises).toEqual([]);
   await ensureLibraryExercise("b",exercise);
   expect((await changeLog("b")).queue).toHaveLength(1);
+});
+
+it("preserves an expired session status while following a queued write", async () => {
+  vi.useFakeTimers();
+  try {
+    const url = "/api/operations/12345678-1234-1234-1234-123456789012";
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(Response.json({ url }, { status: 202 }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    const checked = expect(request("/api/fitness/sync", { method: "POST" }))
+      .rejects.toMatchObject({ status: 401, message: "Sign in again to sync. Your local workouts are safe." });
+    await vi.advanceTimersByTimeAsync(2000);
+    await checked;
+    expect(fetch.mock.calls.map(([path]) => path)).toEqual(["/api/fitness/sync", url]);
+  } finally {
+    vi.useRealTimers();
+  }
 });

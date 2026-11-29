@@ -15,6 +15,7 @@ Restart=on-failure
 RestartSec=5s
 ExecStartPre=-/usr/bin/docker stop agents
 ExecStartPre=-/usr/bin/docker rm agents
+ExecStartPre=/usr/bin/install -d -m 0700 -o 65532 -g 65532 /var/lib/agents-operations
 ExecStartPre=/bin/sh -c '/usr/bin/aws ecr get-login-password --region ${aws_region} | /usr/bin/docker login --username AWS --password-stdin ${ecr_registry}'
 # Everything that varies — the image to run and every config value — is read from
 # Parameter Store here, at start. Only parameter *names* are baked into this unit, and
@@ -86,12 +87,13 @@ ExecStartPre=/bin/bash -c 'exec /usr/bin/docker pull "$(cat /run/agents.image)"'
 # would not work here: systemd reads it once when the unit starts, before ExecStartPre
 # runs, so a value written by ExecStartPre is not visible to ExecStart in the same start.
 #
-# No volume: the container is stateless. The pantry is in Aurora, so an instance can be
-# replaced without taking data with it.
+# The bind mount carries pending writes across container restarts on this instance.
 ExecStart=/bin/bash -c 'exec /usr/bin/docker run \
     --name agents \
     --rm \
     --env-file /run/agents.env \
+    --env WRITE_QUEUE_PATH=/app/operations/queue.sqlite3 \
+    --mount type=bind,source=/var/lib/agents-operations,target=/app/operations \
     -p 127.0.0.1:${app_port}:8080 \
     "$(cat /run/agents.image)"'
 ExecStop=-/usr/bin/docker stop agents
