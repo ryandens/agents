@@ -481,6 +481,19 @@ on, so a `terraform destroy` fails rather than quietly taking the pantry with it
 without being able to reach Aurora fails the boot gate in `user_data.sh` and the rollout
 gate in `just restart` instead of serving a broken pantry.
 
+When a write can't acquire a database connection, the production API queues the
+validated write on the EC2 instance and responds with HTTP `202 Accepted`. Follow
+the authenticated URL in the `Location` header to see whether the operation is
+`pending`, `succeeded`, or `failed`. A finished operation includes the original
+HTTP status and result. Reads may return HTTP `503` while Aurora resumes.
+
+The local SQLite queue survives service restarts and retains finished status for
+seven days. The queue lives at `/var/lib/agents-operations` on the EC2 root volume.
+Before replacing the instance, pause writes and let pending operations finish. A replacement drops
+any work still queued on the old instance. Enabling the queue changes the systemd
+unit in EC2 user data, so the first deployment requires the instance replacement
+procedure below and its associated downtime.
+
 ### Tailnet prerequisites
 
 Before the first apply, in the [Tailscale admin console](https://login.tailscale.com/admin):

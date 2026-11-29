@@ -1,0 +1,97 @@
+import json
+from contextlib import closing
+from unittest.mock import MagicMock
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+from psycopg_pool import PoolTimeout
+
+import main
+from auth import authenticated
+from operations import Operations
+
+
+def test_queued_pantry_insert_survives_worker_restart(
+    tmp_path, clean_database, monkeypatch
+):
+    path = tmp_path / "operations.sqlite3"
+    queue = Operations(path)
+    monkeypatch.setattr(main, "operations", queue)
+    pantry = MagicMock()
+    pantry.create_item.side_effect = PoolTimeout("database is waking")
+    monkeypatch.setattr(main, "pantry_store", pantry)
+    with monkeypatch.context() as auth:
+        auth.setitem(
+            main.app.dependency_overrides, authenticated, lambda: {"sub": "owner"}
+        )
+        client = TestClient(main.app)
+        response = client.post(
+            "/api/pantry",
+            json={
+                "name": "Salt",
+                "category": "spices",
+                "storage_location": "pantry",
+                "quantity": 1,
+                "unit": "bottle",
+            },
+        )
+        assert response.status_code == 202
+        operation = response.json()
+        status_path = response.headers["Location"]
+        assert status_path == operation["url"]
+        assert client.get(status_path).json() == {"status": "pending"}
+        auth.setitem(
+            main.app.dependency_overrides, authenticated, lambda: {"sub": "other"}
+        )
+        assert client.get(status_path).status_code == 404
+
+    worker = Operations(path)
+    assert worker.process_next(clean_database, main.dispatch_operation)
+    saved = worker.status("user:owner", UUID(operation["id"]))
+    assert saved["status_code"] == 201
+    # Emulate a crash after Postgres commits but before the local result is written.
+    with closing(worker.connect()) as conn, conn:
+        data = json.loads(response.request.content)
+        conn.execute(
+            "UPDATE operations SET status=NULL, result=NULL, payload=?, finished_at=NULL WHERE id=?",
+            (json.dumps(data), operation["id"]),
+        )
+    assert Operations(path).process_next(clean_database, main.dispatch_operation)
+    assert worker.status("user:owner", UUID(operation["id"])) == saved
+    with clean_database.connection() as conn:
+        assert (
+            conn.execute(
+                "SELECT count(*) AS count FROM pantry_items WHERE name='Salt'"
+            ).fetchone()["count"]
+            == 1
+        )
+
+
+def test_failed_write_is_not_queued_if_sql_may_have_run(tmp_path):
+    from psycopg import OperationalError
+
+    from operations import defer_write
+
+    queue = Operations(tmp_path / "operations.sqlite3")
+
+    def commit_lost():
+        raise OperationalError("unknown commit outcome")
+
+    with pytest.raises(OperationalError):
+        defer_write(queue, "user:owner", "pantry.create", {}, commit_lost)
+    with closing(queue.connect()) as conn:
+        assert conn.execute("SELECT count(*) FROM operations").fetchone()[0] == 0
+
+
+@pytest.mark.asyncio
+async def test_shutdown_logs_pending_writes_without_payloads(
+    tmp_path, caplog, monkeypatch
+):
+    queue = Operations(tmp_path / "operations.sqlite3")
+    queue.enqueue("user:owner", "pantry.create", {"name": "private-note"})
+    monkeypatch.setattr(main.logger, "disabled", False)
+    await main.report_pending_operations(queue)
+    assert "shutting down with 1 pending writes" in caplog.text
+    assert "lost if the instance is removed" in caplog.text
+    assert "private-note" not in caplog.text

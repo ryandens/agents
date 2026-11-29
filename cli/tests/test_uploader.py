@@ -40,8 +40,36 @@ class FakeSession:
             raise response
         return response
 
+    def get(self, url, headers, timeout, allow_redirects):
+        self.requests.append({"url": url, "headers": headers})
+        return self._responses.pop(0)
+
     def close(self) -> None:
         pass
+
+
+def test_follows_queued_upload_without_posting_again():
+    path = "/api/operations/12345678-1234-1234-1234-123456789012"
+    session = FakeSession(
+        [
+            FakeResponse(202, {"url": path}),
+            FakeResponse(200, {"status": "pending"}),
+            FakeResponse(
+                200, {"status": "succeeded", "result": {"received": 1, "stored": 1}}
+            ),
+        ]
+    )
+    assert upload_visits(
+        visits(1), api_url=API_URL, token="token", session=session
+    ) == {
+        "received": 1,
+        "stored": 1,
+    }
+    assert [req["url"] for req in session.requests] == [
+        API_URL,
+        default_audience(API_URL) + path,
+        default_audience(API_URL) + path,
+    ]
 
 
 @pytest.fixture(autouse=True)

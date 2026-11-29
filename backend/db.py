@@ -19,6 +19,7 @@ this module connects as has no rights to change the schema at all.
 
 import logging
 import os
+from contextvars import ContextVar
 
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
@@ -112,6 +113,18 @@ def database_url() -> str:
     return os.environ.get("DATABASE_URL") or DEFAULT_DATABASE_URL
 
 
+write_checkout_timeout: ContextVar[float | None] = ContextVar(
+    "write_checkout_timeout", default=None
+)
+
+
+class AppConnectionPool(ConnectionPool):
+    def connection(self, timeout: float | None = None):
+        return super().connection(
+            timeout=write_checkout_timeout.get() if timeout is None else timeout
+        )
+
+
 def open_pool(
     url: str | None = None, *, timeout: float = 60.0, iam_auth: bool | None = None
 ) -> ConnectionPool:
@@ -127,7 +140,7 @@ def open_pool(
     if iam_auth:
         logger.info("authenticating to the database with RDS IAM tokens")
 
-    pool = ConnectionPool(
+    pool = AppConnectionPool(
         url if url is not None else database_url(),
         # Every connection mints its own token; see IamConnection.
         connection_class=IamConnection if iam_auth else psycopg.Connection,

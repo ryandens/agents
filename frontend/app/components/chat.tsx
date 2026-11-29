@@ -3,12 +3,37 @@
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport } from 'ai';
 import { useEffect, useRef, useState } from 'react';
+import { isOperationPath, waitForWriteOperation } from './writeOperation';
 
 function savedWorkout(value: unknown): value is {id:string;performed_on:string;exercises:number;sets:number;isAlreadyRecorded:boolean} {
   return typeof value === 'object' && value !== null && 'id' in value && typeof value.id === 'string' &&
     'performed_on' in value && typeof value.performed_on === 'string' &&
     'exercises' in value && typeof value.exercises === 'number' && 'sets' in value && typeof value.sets === 'number' &&
     'isAlreadyRecorded' in value && typeof value.isAlreadyRecorded === 'boolean';
+}
+
+function PendingWorkout({ path }: { path: string }) {
+  const [status, setStatus] = useState("Workout queued");
+  useEffect(() => {
+    const controller = new AbortController();
+    void waitForWriteOperation(path, controller.signal)
+      .then(async response => {
+        if (response.ok) setStatus("Workout saved");
+        else {
+          const error = await response.json().catch(() => null);
+          setStatus(typeof error?.detail === "string" ? error.detail : "Could not check the workout status.");
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setStatus("Could not check the workout status.");
+      });
+    return () => controller.abort();
+  }, [path]);
+
+  return <div role="status" className="mt-3 rounded-lg border border-emerald-300 p-3">
+    <p>{status}</p>
+    <a href={path} className="underline">Check operation status</a>
+  </div>;
 }
 
 export default function Chat() {
@@ -113,6 +138,11 @@ export default function Chat() {
                 }`}
               >
                 {text}
+                {message.parts.map((part, index) => {
+                  if (part.type !== "data-workout-pending" || typeof part.data !== "object" ||
+                    part.data === null || !("url" in part.data) || !isOperationPath(part.data.url)) return null;
+                  return <PendingWorkout key={index} path={part.data.url} />;
+                })}
                 {message.parts.map((part,index) => part.type === 'data-workout-saved' && savedWorkout(part.data) ? <div key={`${part.data.id}:${index}`} className="mt-3 rounded-lg border border-emerald-300 p-3 bg-emerald-50 text-emerald-900" role="status">
                   <p className="font-medium">{part.data.isAlreadyRecorded ? 'Workout already recorded' : 'Workout saved'}</p>
                   <p>{part.data.performed_on} · {part.data.exercises} exercises · {part.data.sets} sets</p>

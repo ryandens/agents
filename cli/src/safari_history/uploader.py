@@ -17,6 +17,7 @@ this API is useless at any other service the same account can reach.
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Iterator, Sequence
 from pathlib import Path
@@ -88,6 +89,49 @@ def _batches(visits: Sequence[dict], size: int) -> Iterator[Sequence[dict]]:
         yield visits[start : start + size]
 
 
+def _follow_operation(
+    session: requests.Session, api_url: str, token: str, path: object
+) -> dict:
+    if not isinstance(path, str) or not re.fullmatch(
+        r"/api/operations/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", path
+    ):
+        raise UploadFailed("The API returned an invalid operation status URL")
+    status_url = default_audience(api_url) + path
+    for _ in range(60):
+        time.sleep(2)
+        try:
+            response = session.get(
+                status_url,
+                headers={"Authorization": f"Bearer {token}"},
+                timeout=REQUEST_TIMEOUT_SECONDS,
+                allow_redirects=False,
+            )
+        except requests.ConnectionError, requests.Timeout:
+            continue
+        if response.status_code >= 500:
+            continue
+        if response.status_code != 200:
+            raise UploadFailed(
+                f"Could not check accepted upload at {status_url}: HTTP {response.status_code}"
+            )
+        try:
+            state = response.json()
+        except ValueError as exc:
+            raise UploadFailed(f"Invalid operation response from {status_url}") from exc
+        match state.get("status"):
+            case "pending":
+                continue
+            case "succeeded":
+                return state["result"]
+            case "failed":
+                raise UploadFailed(
+                    f"Queued upload failed at {status_url}: {state['result']}"
+                )
+            case _:
+                raise UploadFailed(f"Invalid operation response from {status_url}")
+    raise UploadDeferred(f"Upload is still queued at {status_url}")
+
+
 def _post_batch(
     session: requests.Session, api_url: str, token: str, batch: Sequence[dict]
 ) -> dict:
@@ -111,6 +155,14 @@ def _post_batch(
         except requests.RequestException as exc:
             last_error = f"{type(exc).__name__}: {exc}"
         else:
+            if response.status_code == 202:
+                try:
+                    operation = response.json()
+                except ValueError as exc:
+                    raise UploadFailed(
+                        "The API returned an invalid upload operation"
+                    ) from exc
+                return _follow_operation(session, api_url, token, operation.get("url"))
             if response.status_code < 300:
                 try:
                     return response.json()
