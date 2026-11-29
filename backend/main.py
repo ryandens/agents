@@ -144,10 +144,8 @@ async def process_operations(
                 continue
         except Exception:
             logger.exception("local write queue processing failed")
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=2)
-        except TimeoutError:
-            pass
+        if not stop.is_set():
+            await asyncio.sleep(2)
 
 
 def store() -> PantryStore:
