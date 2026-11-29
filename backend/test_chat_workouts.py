@@ -149,8 +149,11 @@ def test_retry_returns_original_workout_even_if_model_rephrases_it(chat_client):
 
 @pytest.mark.parametrize("padding", ["", "x" * 20000])
 @pytest.mark.parametrize("has_partial_receipt", [False, True])
+@pytest.mark.parametrize(
+    "previous_receipt", ["data-workout-saved", "data-workout-pending"]
+)
 def test_clarification_preserves_original_log_since_last_saved_workout(
-    chat_client, padding, has_partial_receipt
+    chat_client, padding, has_partial_receipt, previous_receipt
 ):
     client, store = chat_client
     original = "Chest press 60lb x8, 70lb x6 to failure; plank 45 seconds." + padding
@@ -158,7 +161,7 @@ def test_clarification_preserves_original_log_since_last_saved_workout(
         {"role": "user", "content": "An older workout already recorded"},
         {
             "role": "assistant",
-            "parts": [{"type": "data-workout-saved", "data": {"id": "old"}}],
+            "parts": [{"type": previous_receipt, "data": {"id": "old"}}],
         },
         {"id": "pasted-log", "role": "user", "content": original},
         {"role": "assistant", "content": "What date was the workout?"},

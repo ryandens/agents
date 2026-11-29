@@ -279,7 +279,7 @@ it("waits for the server before reporting a successful save", async () => {
   expect(log.queue).toHaveLength(0);
 });
 
-it("loads server history before displaying the recovery copy", async () => {
+it("displays local history while the initial sync is still pending", async () => {
   let finish!: () => void;
   vi.stubGlobal("fetch",vi.fn(async (url: string) => {
     if (url === "/api/auth/me") {
@@ -290,9 +290,9 @@ it("loads server history before displaying the recovery copy", async () => {
   }));
   render(<FitnessPage/>);
   expect(screen.getByText("Loading workouts…")).toBeInTheDocument();
-  expect(screen.getByText("+ Log workout")).toBeDisabled();
+  expect(await screen.findByText(/No workouts yet/)).toBeInTheDocument();
+  expect(screen.getByText("+ Log workout")).toBeEnabled();
   await waitFor(() => expect(finish).toBeDefined());
   finish();
-  expect(await screen.findByText(/No workouts yet/)).toBeInTheDocument();
   expect(screen.getByLabelText("Connection and backup status")).not.toHaveAttribute("open");
 });

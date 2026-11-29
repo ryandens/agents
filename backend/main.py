@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import anthropic
 from anthropic.types import MessageParam
 from dotenv import load_dotenv
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from psycopg_pool import ConnectionPool, PoolTimeout
@@ -34,7 +34,7 @@ from chat_workouts import WORKOUT_TOOL, WorkoutToolSession
 from fitness import WorkoutLogInput, WorkoutRecordingContext
 from fitness_api import router as fitness_router
 from fitness_store import FitnessStore
-from operations import Operations, defer_write
+from operations import Operations, accept_write, defer_write
 from pantry import PantryItem, PantryItemCreate, PantryItemUpdate, StorageLocation
 from pantry_store import PantryStore
 from reddit import RedditReport, RedditVisits
@@ -294,6 +294,15 @@ def run_write(user: dict, kind: str, payload: dict, action):
     return defer_write(operations, operation_actor(user), kind, payload, action)
 
 
+PantryWriteKey = Annotated[UUID | None, Header(alias="Idempotency-Key")]
+
+
+def run_pantry_write(user: dict, kind: str, payload: dict, action, key: UUID | None):
+    if operations is not None:
+        return accept_write(operations, operation_actor(user), kind, payload, key)
+    return action()
+
+
 @app.get("/api/operations/{operation_id}")
 def operation_status(operation_id: UUID, user: AuthenticatedUser):
     if operations is None:
@@ -484,11 +493,12 @@ async def chat(request: ChatRequest, user: AuthenticatedUser):
     if not user_messages:
         raise HTTPException(422, "Send a message first")
     # Keep the pasted log when later user turns supply its date or other details.
-    # A saved receipt starts a new log, excluding already-recorded sessions.
+    # An accepted write starts a new log, including when it is queued.
     source_messages = []
     for message in request.messages:
         if message.role == "assistant" and any(
-            part.type == "data-workout-saved" for part in message.parts
+            part.type in {"data-workout-saved", "data-workout-pending"}
+            for part in message.parts
         ):
             source_messages.clear()
         elif message.role == "user" and message.text():
@@ -538,12 +548,18 @@ def list_pantry(
 
 
 @app.post("/api/pantry", response_model=PantryItem, status_code=201)
-def create_pantry_item(data: PantryItemCreate, user: AuthenticatedUser, pantry: Pantry):
-    return run_write(
+def create_pantry_item(
+    data: PantryItemCreate,
+    user: AuthenticatedUser,
+    pantry: Pantry,
+    key: PantryWriteKey = None,
+):
+    return run_pantry_write(
         user,
         "pantry.create",
         data.model_dump(mode="json"),
         lambda: pantry.create_item(data),
+        key,
     )
 
 
@@ -557,13 +573,18 @@ def get_pantry_item(item_id: UUID, _: AuthenticatedUser, pantry: Pantry):
 
 @app.patch("/api/pantry/{item_id}", response_model=PantryItem)
 def update_pantry_item(
-    item_id: UUID, data: PantryItemUpdate, user: AuthenticatedUser, pantry: Pantry
+    item_id: UUID,
+    data: PantryItemUpdate,
+    user: AuthenticatedUser,
+    pantry: Pantry,
+    key: PantryWriteKey = None,
 ):
-    return run_write(
+    return run_pantry_write(
         user,
         "pantry.update",
         {"id": str(item_id), "data": data.model_dump(mode="json", exclude_unset=True)},
         lambda: update_pantry(pantry, item_id, data),
+        key,
     )
 
 
@@ -575,12 +596,15 @@ def update_pantry(pantry, item_id, data):
 
 
 @app.delete("/api/pantry/{item_id}", status_code=204)
-def delete_pantry_item(item_id: UUID, user: AuthenticatedUser, pantry: Pantry):
-    return run_write(
+def delete_pantry_item(
+    item_id: UUID, user: AuthenticatedUser, pantry: Pantry, key: PantryWriteKey = None
+):
+    return run_pantry_write(
         user,
         "pantry.delete",
         {"id": str(item_id)},
         lambda: delete_pantry(pantry, item_id),
+        key,
     )
 
 

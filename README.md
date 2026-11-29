@@ -485,7 +485,10 @@ When a write can't acquire a database connection, the production API queues the
 validated write on the EC2 instance and responds with HTTP `202 Accepted`. Follow
 the authenticated URL in the `Location` header to see whether the operation is
 `pending`, `succeeded`, or `failed`. A finished operation includes the original
-HTTP status and result. Reads may return HTTP `503` while Aurora resumes.
+HTTP status and result. Reads may return HTTP `503` while Aurora resumes. Pantry mutations always use the queue in production to
+preserve their order. For Pantry writes, send an `Idempotency-Key` UUID and reuse
+it if the outcome is unknown. The same key and payload identify the same
+operation. The browser supplies a key automatically.
 
 The local SQLite queue survives service restarts and retains finished status for
 seven days. The queue lives at `/var/lib/agents-operations` on the EC2 root volume.

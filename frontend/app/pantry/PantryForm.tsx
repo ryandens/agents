@@ -1,6 +1,6 @@
 "use client";
 
-import { followQueuedWrite } from "../components/writeOperation";
+import { writePantry } from "./write";
 import { useEffect, useState } from "react";
 import {
   CATEGORY_LABELS,
@@ -72,11 +72,7 @@ export default function PantryForm({ item, defaultLocation, onSaved, onClose }: 
     try {
       const url = item ? `/api/pantry/${item.id}` : "/api/pantry";
       const method = item ? "PATCH" : "POST";
-      const res = await followQueuedWrite(await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
-      }), setOperationPath);
+      const res = await writePantry(url, method, JSON.stringify(form), setOperationPath);
       if (!res.ok) {
         const detail = await res.json().catch(() => ({}));
         throw new Error(typeof detail?.detail === "string" ? detail.detail : `Request failed (${res.status})`);

@@ -1,5 +1,6 @@
 """Local, restart-safe queue for writes deferred before SQL could run."""
 
+import hashlib
 import json
 import logging
 import sqlite3
@@ -7,7 +8,7 @@ from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
 from time import time
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
@@ -50,8 +51,16 @@ class Operations:
                 )
             """)
 
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS operation_keys (
+                    operation_id TEXT PRIMARY KEY REFERENCES operations(id) ON DELETE CASCADE,
+                    fingerprint TEXT NOT NULL
+                )
+            """)
+
     def connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path)
+        conn.execute("PRAGMA foreign_keys = ON")
         conn.row_factory = sqlite3.Row
         return conn
 
@@ -61,10 +70,33 @@ class Operations:
                 "SELECT count(*) FROM operations WHERE status IS NULL"
             ).fetchone()[0]
 
-    def enqueue(self, actor: str, kind: str, payload: dict) -> dict:
-        operation_id = str(uuid4())
+    def enqueue(
+        self, actor: str, kind: str, payload: dict, key: UUID | None = None
+    ) -> dict:
+        operation_id = str(
+            uuid5(NAMESPACE_URL, f"agents-write:{actor}:{key}") if key else uuid4()
+        )
+        encoded_payload = json.dumps(payload, sort_keys=True)
+        fingerprint = request_fingerprint(kind, encoded_payload)
+        operation = {
+            "id": operation_id,
+            "status": "pending",
+            "url": f"/api/operations/{operation_id}",
+        }
         with closing(self.connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
+            if key is not None:
+                prior = conn.execute(
+                    "SELECT fingerprint FROM operation_keys WHERE operation_id = ?",
+                    (operation_id,),
+                ).fetchone()
+                if prior is not None:
+                    if prior["fingerprint"] != fingerprint:
+                        raise HTTPException(
+                            409,
+                            "Idempotency key was already used for a different write.",
+                        )
+                    return operation
             if (
                 conn.execute(
                     "SELECT count(*) FROM operations WHERE status IS NULL"
@@ -74,13 +106,14 @@ class Operations:
                 raise HTTPException(503, "The write queue is full. Please try again.")
             conn.execute(
                 "INSERT INTO operations (id, actor, kind, payload) VALUES (?, ?, ?, ?)",
-                (operation_id, actor, kind, json.dumps(payload)),
+                (operation_id, actor, kind, encoded_payload),
             )
-        return {
-            "id": operation_id,
-            "status": "pending",
-            "url": f"/api/operations/{operation_id}",
-        }
+            if key is not None:
+                conn.execute(
+                    "INSERT INTO operation_keys (operation_id, fingerprint) VALUES (?, ?)",
+                    (operation_id, fingerprint),
+                )
+        return operation
 
     def status(self, actor: str, operation_id: UUID) -> dict:
         with closing(self.connect()) as conn:
@@ -111,6 +144,7 @@ class Operations:
             return False
 
         try:
+            fingerprint = request_fingerprint(row["kind"], row["payload"])
             with pool.connection(timeout=5) as conn:
                 # A worker may die after commit and before updating SQLite. The
                 # receipt and mutation commit together, so replay returns the result.
@@ -119,7 +153,7 @@ class Operations:
                     ("operation:" + row["id"],),
                 )
                 receipt = conn.execute(
-                    "SELECT status, result FROM write_operation_receipts WHERE id = %s",
+                    "SELECT status, result, fingerprint FROM write_operation_receipts WHERE id = %s",
                     (row["id"],),
                 ).fetchone()
                 if receipt is None:
@@ -131,8 +165,15 @@ class Operations:
                     )
                     result = jsonable_encoder(result)
                     conn.execute(
-                        "INSERT INTO write_operation_receipts (id, status, result) VALUES (%s, %s, %s)",
-                        (row["id"], status, Jsonb(result)),
+                        "INSERT INTO write_operation_receipts (id, status, result, fingerprint) VALUES (%s, %s, %s, %s)",
+                        (row["id"], status, Jsonb(result), fingerprint),
+                    )
+                elif receipt["fingerprint"] != fingerprint:
+                    status, result = (
+                        409,
+                        {
+                            "detail": "Idempotency key was already used for a different write."
+                        },
                     )
                 else:
                     status, result = receipt["status"], receipt["result"]
@@ -156,6 +197,27 @@ class Operations:
         return True
 
 
+def request_fingerprint(kind: str, payload: str) -> str:
+    canonical = json.dumps(json.loads(payload), sort_keys=True)
+    return hashlib.sha256(f"{kind}:{canonical}".encode()).hexdigest()
+
+
+def accept_write(
+    queue: Operations, actor: str, kind: str, payload: dict, key: UUID | None = None
+):
+    try:
+        operation = queue.enqueue(actor, kind, payload, key)
+    except sqlite3.Error as exc:
+        raise HTTPException(
+            503, "The write queue is unavailable. Please try again."
+        ) from exc
+    return JSONResponse(
+        status_code=202,
+        content=operation,
+        headers={"Location": operation["url"], "Cache-Control": "no-store"},
+    )
+
+
 def defer_write(
     queue: Operations | None, actor: str, kind: str, payload: dict, action: Callable
 ):
@@ -165,16 +227,6 @@ def defer_write(
     except PoolTimeout:
         if queue is None:
             raise
-        try:
-            operation = queue.enqueue(actor, kind, payload)
-        except sqlite3.Error as exc:
-            raise HTTPException(
-                503, "The write queue is unavailable. Please try again."
-            ) from exc
-        return JSONResponse(
-            status_code=202,
-            content=operation,
-            headers={"Location": operation["url"], "Cache-Control": "no-store"},
-        )
+        return accept_write(queue, actor, kind, payload)
     finally:
         write_checkout_timeout.reset(timeout)

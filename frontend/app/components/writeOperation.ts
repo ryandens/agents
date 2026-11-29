@@ -22,7 +22,10 @@ export async function waitForWriteOperation(path: string, signal?: AbortSignal):
       continue;
     }
     if (response.status >= 500) continue;
-    if (!response.ok) return response;
+    if (response.status === 404) {
+      throw new Error("The operation status is unavailable. Check the item before submitting again.");
+    }
+    if (!response.ok) throw new Error("Unable to check the queued write. Try again after reconnecting.");
 
     const operation = await response.json();
     if (operation.status === "pending") continue;

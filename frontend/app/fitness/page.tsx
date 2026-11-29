@@ -42,14 +42,15 @@ function FitnessLog({owner}: {owner:string}) {
   const summary = localSummary(log);
   useEffect(() => {
     let cancelled = false;
-    let initialRequestComplete = false;
-    const read = () => !initialRequestComplete ? Promise.resolve() : changeLog(owner).then(data => {
+    let hasStartedSync = false;
+    const read = () => changeLog(owner).then(data => {
       if (!cancelled) { setLog(data); setLoading(false); }
     }).catch(() => {
       if (!cancelled) { setError("Local storage is unavailable. Workouts cannot be safely saved on this device."); setLoading(false); }
     });
     const sync = async () => {
-      if (document.visibilityState === "hidden" && initialRequestComplete) return;
+      if (document.visibilityState === "hidden" && hasStartedSync) return;
+      hasStartedSync = true;
       if (!cancelled) setSyncStatus("Checking connection…");
       try {
         await syncLog(owner);
@@ -60,9 +61,9 @@ function FitnessLog({owner}: {owner:string}) {
           setSyncError(e instanceof SyncError ? e : null);
         }
       }
-      initialRequestComplete = true;
       await read();
     };
+    void read();
     void sync();
     window.addEventListener("fitness-local-change",read);
     window.addEventListener("fitness-sync",sync);

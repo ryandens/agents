@@ -13,7 +13,8 @@ def upgrade():
         CREATE TABLE write_operation_receipts (
             id UUID PRIMARY KEY,
             status INTEGER NOT NULL,
-            result JSONB NOT NULL
+            result JSONB NOT NULL,
+            fingerprint TEXT NOT NULL
         )
     """)
 

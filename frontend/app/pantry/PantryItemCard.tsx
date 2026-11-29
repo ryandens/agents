@@ -1,6 +1,6 @@
 "use client";
 
-import { followQueuedWrite } from "../components/writeOperation";
+import { writePantry } from "./write";
 import { useState } from "react";
 
 import { CATEGORY_LABELS, PantryItem } from "./types";
@@ -63,9 +63,8 @@ export default function PantryItemCard({ item, onEdit, onDeleted }: Props) {
     setOperationPath(null);
     setDeleteError(null);
     try {
-      const response = await followQueuedWrite(
-        await fetch(`/api/pantry/${item.id}`, { method: "DELETE" }),
-        setOperationPath,
+      const response = await writePantry(
+        `/api/pantry/${item.id}`, "DELETE", undefined, setOperationPath,
       );
       if (!response.ok && response.status !== 404) throw new Error("Could not delete this item. Try again.");
       onDeleted(item.id);
