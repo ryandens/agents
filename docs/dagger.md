@@ -86,7 +86,9 @@ publishing. Failure contracts exercise these dependency edges.
 `frontend-dist` exports the production Dockerfile's `frontend` stage using the
 frontend tree, Dockerfile, Docker ignore file and Socket checksums. The release
 images use the same Dockerfile with the backend and Python workspace inputs
-included in their context. Frontend lint and tests share a native test container.
+included in their context. Dagger assembles the Dockerfile's runtime stage with
+the static export and excludes source maps. Frontend lint and tests share a
+native test container.
 The Dockerfile preserves `/src/.next/cache` in a BuildKit cache mount for source-edit
 rebuilds. Next.js 16.4.5 enables its Turbopack filesystem cache by default. Only
 compiler state is mounted: `/src/out` stays in the build layer for export and image
@@ -141,6 +143,10 @@ final module-extraction layer; Renovate validation also moves into `dagger`.
 Repository rules must match the layer being merged.
 
 Tagged releases run the full Dagger check suite before acquiring AWS OIDC credentials.
+The workflow exports the frontend once with `frontend-release-assets`. When
+Sentry is configured, GitHub Actions uses the export's locked Sentry CLI to
+upload its source maps. Both image architectures receive that same export
+without maps and carry the commit-based Sentry release ID.
 The explicit `publish` function receives the ECR password as a Dagger Secret and
 publishes both platforms, returning the manifest digest for the job summary. It is
 not a check and is never invoked by `dagger check`. No release is published by local

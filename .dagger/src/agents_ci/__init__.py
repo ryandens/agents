@@ -588,14 +588,35 @@ class AgentsCi:
     async def frontend_test(self) -> None:
         await (await self._frontend()).with_exec(["pnpm", "run", "test"]).stdout()
 
+    async def _frontend_export(self) -> Container:
+        await self.socket_frontend()
+        return _frontend_build_source(self.source).docker_build(
+            dockerfile="backend/Dockerfile", target="frontend"
+        )
+
     @function
     async def frontend_dist(self) -> Directory:
-        """The static export consumed by the production image."""
-        await self.socket_frontend()
+        """The static export served by the app, without source maps."""
         return (
-            _frontend_build_source(self.source)
-            .docker_build(dockerfile="backend/Dockerfile", target="frontend")
+            (await self._frontend_export())
             .directory("/src/out")
+            .filter(exclude=["**/*.map"])
+        )
+
+    @function
+    async def frontend_release_assets(self) -> Directory:
+        """Export the exact frontend release build and its locked Sentry CLI."""
+        frontend = await self._frontend_export()
+        cli_path = (
+            await frontend.with_exec(
+                ["node", "-p", "require('@sentry/cli').SentryCli.getPath()"]
+            ).stdout()
+        ).strip()
+        return (
+            core()
+            .directory()
+            .with_directory("out", frontend.directory("/src/out"))
+            .with_file("sentry-cli", frontend.file(cli_path), permissions=0o755)
         )
 
     @check
@@ -709,16 +730,31 @@ class AgentsCi:
             .with_new_file("scan.log", await result.logs())
         )
 
-    @function
-    async def image(self, platform: str = "linux/amd64") -> Container:
-        """Build the authoritative production Dockerfile with protected installs."""
+    async def _release_image(
+        self, platform: str, frontend: Directory | None = None
+    ) -> Container:
         if platform not in ("linux/amd64", "linux/arm64"):
             raise ValueError(f"unsupported release platform: {platform}")
         await self.socket_python()
-        await self.socket_frontend()
-        return _production_source(self.source).docker_build(
-            dockerfile="backend/Dockerfile", platform=Platform(platform)
+        if frontend is None:
+            frontend = await self.frontend_dist()
+        else:
+            await self.socket_frontend()
+            frontend = frontend.filter(exclude=["**/*.map"])
+        return (
+            _production_source(self.source)
+            .docker_build(
+                dockerfile="backend/Dockerfile",
+                target="runtime",
+                platform=Platform(platform),
+            )
+            .with_directory("/app/static", frontend)
         )
+
+    @function
+    async def image(self, platform: str = "linux/amd64") -> Container:
+        """Build the authoritative production Dockerfile with protected installs."""
+        return await self._release_image(platform)
 
     @check
     @function
@@ -740,6 +776,9 @@ class AgentsCi:
             "linux/arm64"
             if str(await core().default_platform()).startswith("linux/arm64")
             else "linux/amd64"
+        )
+        assert not await image.directory("/app/static").glob("**/*.map"), (
+            "release image serves frontend source maps"
         )
         configured = (
             image.with_service_binding("postgres", db)
@@ -773,18 +812,30 @@ class AgentsCi:
 
     @function(cache="never")
     async def publish(
-        self, address: str, registry: str, password: Secret, username: str = "AWS"
+        self,
+        address: str,
+        registry: str,
+        password: Secret,
+        username: str = "AWS",
+        frontend: Directory | None = None,
+        sentry_release: str = "",
     ) -> str:
         """Publish both release architectures and return the manifest digest address."""
+        images = [
+            await self._release_image(platform, frontend)
+            for platform in ("linux/amd64", "linux/arm64")
+        ]
+        if sentry_release:
+            images = [
+                image.with_env_variable("SENTRY_RELEASE", sentry_release)
+                for image in images
+            ]
         return (
             await core()
             .container()
             .with_registry_auth(registry, username, password)
             .publish(
                 address,
-                platform_variants=[
-                    await self.image("linux/amd64"),
-                    await self.image("linux/arm64"),
-                ],
+                platform_variants=images,
             )
         )

@@ -24,6 +24,30 @@ jobs:
       - name: Verify release
         run: nix develop --no-write-lock-file --command dagger check -j 2 --progress report
 
+      - name: Export release frontend
+        id: frontend
+        run: |
+          echo "sentry_release=agents@$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          nix develop --no-write-lock-file --command dagger api call frontend-release-assets \
+            export --path "$RUNNER_TEMP/agents-frontend" --wipe --progress report
+
+      - name: Create Sentry release and upload source maps
+        if: vars.SENTRY_ORG != '' || vars.SENTRY_PROJECT != ''
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SENTRY_RELEASE: ${{ steps.frontend.outputs.sentry_release }}
+        run: |
+          : "${SENTRY_AUTH_TOKEN:?Configure the Sentry release secret}"
+          : "${SENTRY_ORG:?Configure the Sentry organization}"
+          : "${SENTRY_PROJECT:?Configure the Sentry project}"
+          cli="$RUNNER_TEMP/agents-frontend/sentry-cli"
+          "$cli" releases new "$SENTRY_RELEASE"
+          "$cli" sourcemaps upload --release "$SENTRY_RELEASE" \
+            --url-prefix 'app:///_next/static/chunks' \
+            "$RUNNER_TEMP/agents-frontend/out/_next/static/chunks"
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6
         with:
@@ -34,6 +58,7 @@ jobs:
         env:
           ECR_REGISTRY: ${{ vars.ECR_REGISTRY }}
           ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY }}
+          SENTRY_RELEASE: ${{ steps.frontend.outputs.sentry_release }}
         run: |
           ECR_PASSWORD="$(aws ecr get-login-password)"
           export ECR_PASSWORD
@@ -41,5 +66,15 @@ jobs:
           nix develop --no-write-lock-file --command dagger api call publish \
             --address "$ECR_REGISTRY/$ECR_REPOSITORY:$GITHUB_REF_NAME" \
             --registry "$ECR_REGISTRY" --password env://ECR_PASSWORD \
+            --frontend "$RUNNER_TEMP/agents-frontend/out" --sentry-release "$SENTRY_RELEASE" \
             --progress report > "$RUNNER_TEMP/published-image.txt"
           printf 'Published image: %s\n' "$(cat "$RUNNER_TEMP/published-image.txt")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Finalize Sentry release
+        if: vars.SENTRY_ORG != '' || vars.SENTRY_PROJECT != ''
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
+          SENTRY_RELEASE: ${{ steps.frontend.outputs.sentry_release }}
+        run: '"$RUNNER_TEMP/agents-frontend/sentry-cli" releases finalize "$SENTRY_RELEASE"'
