@@ -602,6 +602,21 @@ Changing config works exactly the same way. `allowed_emails`, `allowed_service_a
 `google_client_id` and the derived `app_base_url` are all parameters now, so editing one
 in `terraform.tfvars` and running `just deploy` takes effect on the restart.
 
+### Backend error monitoring
+
+Set `sentry_dsn` to your Sentry project's DSN in
+`infrastructure/sentry.auto.tfvars`. Terraform stores it in Parameter Store, and
+the service reads it at startup. The first deployment of the integration changes
+EC2 user data and replaces the instance. Follow the replacement guidance above
+before running `just deploy`. DSN changes after that take effect at the next
+service restart. Set `sentry_dsn = ""` to disable reporting.
+
+For local testing, export `SENTRY_DSN` before starting the backend. Events are
+tagged `development` locally and `production` on EC2, with the deployed image
+version as the production release. Sentry receives exception types and stack
+traces, with request data, exception messages, local variables, and breadcrumbs
+removed.
+
 ### Migrations
 
 The schema belongs to Alembic (`backend/migrations/`), not to the app. `agents-migrate.service`

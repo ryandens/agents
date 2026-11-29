@@ -81,6 +81,7 @@ resource "aws_iam_role_policy" "ec2_agents" {
           aws_ssm_parameter.session_secret.arn,
           aws_ssm_parameter.tailscale_auth_key.arn,
           aws_ssm_parameter.app_version.arn,
+          aws_ssm_parameter.sentry_dsn.arn,
           aws_ssm_parameter.google_client_id.arn,
           aws_ssm_parameter.app_base_url.arn,
           aws_ssm_parameter.allowed_emails.arn,
@@ -181,6 +182,13 @@ resource "aws_ssm_parameter" "allowed_emails" {
   value       = join(",", var.allowed_emails)
 }
 
+resource "aws_ssm_parameter" "sentry_dsn" {
+  name        = "/agents/sentry-dsn"
+  description = "Sentry project DSN, or disabled to turn off error monitoring."
+  type        = "String"
+  value       = coalesce(var.sentry_dsn, "disabled")
+}
+
 # Created only when non-empty: SSM rejects a zero-length value, and empty is both the
 # default and the meaningful "bearer auth is off" state. The unit tolerates the parameter
 # being absent and treats that as empty, so deleting every entry here turns machine
@@ -233,6 +241,7 @@ resource "aws_instance" "app" {
       client_secret_parameter_name            = aws_ssm_parameter.google_client_secret.name
       session_secret_parameter_name           = aws_ssm_parameter.session_secret.name
       app_version_parameter_name              = aws_ssm_parameter.app_version.name
+      sentry_dsn_parameter_name               = aws_ssm_parameter.sentry_dsn.name
       client_id_parameter_name                = aws_ssm_parameter.google_client_id.name
       app_base_url_parameter_name             = aws_ssm_parameter.app_base_url.name
       allowed_emails_parameter_name           = aws_ssm_parameter.allowed_emails.name

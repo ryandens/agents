@@ -31,6 +31,7 @@ from auth import authenticated
 from browser_history import SiteVisit
 from browser_history_store import BrowserHistoryStore
 from chat_workouts import WORKOUT_TOOL, WorkoutToolSession
+from error_monitoring import configure_error_monitoring
 from fitness import WorkoutLogInput, WorkoutRecordingContext
 from fitness_api import router as fitness_router
 from fitness_store import FitnessStore
@@ -42,6 +43,7 @@ from youtube_shorts import DEFAULT_DAYS, MAX_DAYS, ShortsDay, fill_gaps, window
 
 # Search from this file's location up through the repo root
 load_dotenv(dotenv_path=Path(__file__).parent.parent / ".env")
+configure_error_monitoring()
 
 logger = logging.getLogger(__name__)
 
