@@ -1,11 +1,20 @@
 import logging
 import os
+import re
 
 import sentry_sdk
 from sentry_sdk.integrations.fastapi import FastApiIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.starlette import StarletteIntegration
 from sentry_sdk.types import Event, Hint
+
+
+def browser_dsn() -> str | None:
+    dsn = os.environ.get("SENTRY_DSN", "").strip()
+    # Only disclose a public HTTPS DSN. Legacy DSNs can also contain a secret key.
+    if re.fullmatch(r"https://[a-fA-F0-9]{32}@[a-zA-Z0-9.-]+/[0-9]+", dsn):
+        return dsn
+    return None
 
 
 def scrub_event(event: Event, _hint: Hint) -> Event | None:

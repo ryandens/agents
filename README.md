@@ -602,7 +602,7 @@ Changing config works exactly the same way. `allowed_emails`, `allowed_service_a
 `google_client_id` and the derived `app_base_url` are all parameters now, so editing one
 in `terraform.tfvars` and running `just deploy` takes effect on the restart.
 
-### Backend error monitoring
+### Error monitoring
 
 Set `sentry_dsn` to your Sentry project's DSN in
 `infrastructure/sentry.auto.tfvars`. Terraform stores it in Parameter Store, and
@@ -611,11 +611,19 @@ EC2 user data and replaces the instance. Follow the replacement guidance above
 before running `just deploy`. DSN changes after that take effect at the next
 service restart. Set `sentry_dsn = ""` to disable reporting.
 
-For local testing, export `SENTRY_DSN` before starting the backend. Events are
-tagged `development` locally and `production` on EC2, with the deployed image
-version as the production release. Sentry receives exception types and stack
-traces, with request data, exception messages, local variables, and breadcrumbs
-removed.
+For local testing, export `SENTRY_DSN` before starting the backend. Both SDKs
+set Sentry's native `environment` field from `SENTRY_ENVIRONMENT`. It defaults to
+`development` locally, and the EC2 service sets it to `production`. Sentry
+creates each environment when it receives its first event, and you can select
+it in the Issues environment filter. The deployed image version sets the
+production release. Backend events contain exception types and stack traces.
+The SDK removes request data, exception messages, local variables, and breadcrumbs.
+
+The Next.js static export picks up the same public HTTPS DSN at runtime after
+sign-in. The browser reports uncaught JavaScript errors, unhandled promise
+rejections, and errors that reach the app-wide React boundary. Browser events
+contain release information, exception types, and stack locations in the app's
+bundled JavaScript. The browser receives no Sentry auth token or private key.
 
 ### Migrations
 

@@ -31,7 +31,7 @@ from auth import authenticated
 from browser_history import SiteVisit
 from browser_history_store import BrowserHistoryStore
 from chat_workouts import WORKOUT_TOOL, WorkoutToolSession
-from error_monitoring import configure_error_monitoring
+from error_monitoring import browser_dsn, configure_error_monitoring
 from fitness import WorkoutLogInput, WorkoutRecordingContext
 from fitness_api import router as fitness_router
 from fitness_store import FitnessStore
@@ -451,6 +451,19 @@ def version(_: AuthenticatedUser):
     """The runtime deployment label, independent of the image's identity."""
     return JSONResponse(
         content={"version": os.environ.get("APP_VERSION", "dev").split("@", 1)[0]},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/api/browser-monitoring", include_in_schema=False)
+def browser_monitoring(_: AuthenticatedUser):
+    return JSONResponse(
+        content={
+            "dsn": browser_dsn(),
+            "environment": os.environ.get("SENTRY_ENVIRONMENT") or "development",
+            "release": os.environ.get("SENTRY_RELEASE")
+            or os.environ.get("APP_VERSION"),
+        },
         headers={"Cache-Control": "no-store"},
     )
 
