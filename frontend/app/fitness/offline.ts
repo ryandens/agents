@@ -1,4 +1,4 @@
-import { followQueuedWrite } from "../components/writeOperation";
+import { followQueuedWrite, OperationStatusError } from "../components/writeOperation";
 import { changeLog, type LocalLog, type Mutation } from "./database";
 import { json, type BodyWeight, type Exercise, type Summary, type Workout } from "./types";
 
@@ -81,7 +81,13 @@ export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try { response = await fetch(url, {...init, cache:"no-store", signal:AbortSignal.timeout(6000)}); }
   catch {throw new SyncError("API unreachable. Saved on this device; reconnect to your VPN to sync.");}
-  response = await followQueuedWrite(response);
+  try {
+    response = await followQueuedWrite(response);
+  } catch (error) {
+    if (!(error instanceof OperationStatusError)) throw error;
+    const message = error.status === 401 ? "Sign in again to sync. Your local workouts are safe." : error.message;
+    throw new SyncError(message, error.status);
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new SyncError(response.status === 401 ? "Sign in again to sync. Your local workouts are safe." :

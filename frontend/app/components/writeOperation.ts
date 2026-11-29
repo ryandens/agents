@@ -4,6 +4,12 @@ export function isOperationPath(value: unknown): value is string {
   return typeof value === "string" && operationPath.test(value);
 }
 
+export class OperationStatusError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+  }
+}
+
 export async function waitForWriteOperation(path: string, signal?: AbortSignal): Promise<Response> {
   if (!isOperationPath(path)) throw new Error("Invalid operation status URL.");
 
@@ -23,9 +29,14 @@ export async function waitForWriteOperation(path: string, signal?: AbortSignal):
     }
     if (response.status >= 500) continue;
     if (response.status === 404) {
-      throw new Error("The operation status is unavailable. Check the item before submitting again.");
+      throw new OperationStatusError("The operation status is unavailable. Check the item before submitting again.", response.status);
     }
-    if (!response.ok) throw new Error("Unable to check the queued write. Try again after reconnecting.");
+    if (!response.ok) {
+      const message = response.status === 401
+        ? "Sign in again to check the queued write."
+        : "Unable to check the queued write. Try again after reconnecting.";
+      throw new OperationStatusError(message, response.status);
+    }
 
     const operation = await response.json();
     if (operation.status === "pending") continue;

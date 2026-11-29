@@ -13,7 +13,7 @@ from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from psycopg import IntegrityError, OperationalError
+from psycopg import DataError, IntegrityError, OperationalError
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
@@ -179,6 +179,8 @@ class Operations:
                     status, result = receipt["status"], receipt["result"]
         except PoolTimeout, OperationalError:
             return False
+        except DataError:
+            status, result = 422, {"detail": "The write contains invalid data."}
         except IntegrityError:
             status, result = 409, {"detail": "The write conflicts with existing data."}
         except HTTPException as exc:

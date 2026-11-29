@@ -97,6 +97,26 @@ def test_queued_pantry_insert_survives_worker_restart(
         )
 
 
+def test_invalid_data_does_not_block_later_writes(tmp_path, clean_database):
+    queue = Operations(tmp_path / "operations.sqlite3")
+    payload = {
+        "category": "spices",
+        "storage_location": "pantry",
+        "quantity": 1,
+        "unit": "bottle",
+    }
+    invalid = queue.enqueue(
+        "user:owner", "pantry.create", {**payload, "name": "Invalid\x00name"}
+    )
+    valid = queue.enqueue("user:owner", "pantry.create", {**payload, "name": "Pepper"})
+
+    assert queue.process_next(clean_database, main.dispatch_operation)
+    assert queue.process_next(clean_database, main.dispatch_operation)
+    assert queue.status("user:owner", UUID(invalid["id"]))["status_code"] == 422
+    assert queue.status("user:owner", UUID(valid["id"]))["status_code"] == 201
+    assert queue.pending_count() == 0
+
+
 def test_failed_write_is_not_queued_if_sql_may_have_run(tmp_path):
     from psycopg import OperationalError
 
