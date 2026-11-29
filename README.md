@@ -470,13 +470,12 @@ no key, same trust path as `just ssh`:
 just db-tunnel      # 127.0.0.1:15432 -> Aurora, until you Ctrl-C
 ```
 
-The cluster defaults to a **0.5 ACU** floor so the first database-backed request
-after an idle stretch can connect immediately. AWS bills for that capacity even
-while the database is idle. Set `db_min_capacity = 0` to opt into auto-pause
-after five minutes without client connections by default. A paused database
-typically takes about fifteen seconds to resume, which can exceed request
-timeouts. Backups are retained for 7 days, storage is encrypted, and deletion
-protection is enabled.
+The cluster scales to **zero** ACUs after an hour idle, which is what makes it affordable
+for a household-sized app. The cost is that the first connection after a quiet stretch
+waits roughly fifteen seconds for the cluster to resume — `db.py` opens its pool with a
+60-second timeout for exactly this reason. Set `db_min_capacity = 0.5` to keep it warm
+instead. Backups are retained for 7 days, storage is encrypted, and deletion protection is
+on, so a `terraform destroy` fails rather than quietly taking the pantry with it.
 
 `/health` now reports the database, not just the process, so a container that starts
 without being able to reach Aurora fails the boot gate in `user_data.sh` and the rollout

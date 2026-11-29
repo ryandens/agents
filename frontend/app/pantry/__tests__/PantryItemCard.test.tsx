@@ -151,6 +151,23 @@ describe("PantryItemCard", () => {
     );
   });
 
+  it("keeps the item visible after a failed delete and allows retry", async () => {
+    vi.useRealTimers();
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true }));
+    const onDeleted = vi.fn();
+    render(<PantryItemCard item={BASE} onEdit={vi.fn()} onDeleted={onDeleted} />);
+
+    fireEvent.click(screen.getByTitle("Delete"));
+    fireEvent.click(screen.getByTitle("Confirm delete"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not delete this item.");
+    expect(onDeleted).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTitle("Confirm delete"));
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledWith(BASE.id));
+  });
+
   it("does not call onDeleted when delete is cancelled", () => {
     vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true })));
     const onDeleted = vi.fn();

@@ -63,6 +63,7 @@ export default function PantryForm({ item, defaultLocation, onSaved, onClose }: 
 
   async function handleSubmit(e: React.FormEvent | React.MouseEvent) {
     e.preventDefault();
+    if (saving) return;
     setSaving(true);
     setError(null);
     try {
@@ -75,7 +76,7 @@ export default function PantryForm({ item, defaultLocation, onSaved, onClose }: 
       });
       if (!res.ok) {
         const detail = await res.json().catch(() => ({}));
-        throw new Error(detail?.detail ?? `Request failed (${res.status})`);
+        throw new Error(typeof detail?.detail === "string" ? detail.detail : `Request failed (${res.status})`);
       }
       const saved: PantryItem = await res.json();
       onSaved(saved);
@@ -284,7 +285,7 @@ export default function PantryForm({ item, defaultLocation, onSaved, onClose }: 
           </div>
 
           {error && (
-            <p className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-lg px-3 py-2">
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-900/20 rounded-lg px-3 py-2">
               {error}
             </p>
           )}

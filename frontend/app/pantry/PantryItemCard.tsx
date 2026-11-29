@@ -53,9 +53,21 @@ export default function PantryItemCard({ item, onEdit, onDeleted }: Props) {
   // event loop, can't be styled to match, and is suppressed outright in some browsers.
   const [confirming, setConfirming] = useState(false);
 
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   async function handleDelete() {
-    await fetch(`/api/pantry/${item.id}`, { method: "DELETE" });
-    onDeleted(item.id);
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const response = await fetch(`/api/pantry/${item.id}`, { method: "DELETE" });
+      if (!response.ok && response.status !== 404) throw new Error("Delete failed");
+      onDeleted(item.id);
+    } catch {
+      setDeleteError("Could not delete this item. Try again.");
+    } finally {
+      setDeleting(false);
+    }
   }
 
   return (
@@ -76,13 +88,18 @@ export default function PantryItemCard({ item, onEdit, onDeleted }: Props) {
             <span className="text-xs text-stone-500 dark:text-stone-400">Delete?</span>
             <button
               onClick={handleDelete}
+              disabled={deleting}
               className="w-6 h-6 rounded flex items-center justify-center text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors text-xs"
               title="Confirm delete"
             >
               ✓
             </button>
             <button
-              onClick={() => setConfirming(false)}
+              onClick={() => {
+                setConfirming(false);
+                setDeleteError(null);
+              }}
+              disabled={deleting}
               className="w-6 h-6 rounded flex items-center justify-center text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors text-xs"
               title="Cancel delete"
             >
@@ -108,6 +125,8 @@ export default function PantryItemCard({ item, onEdit, onDeleted }: Props) {
           </div>
         )}
       </div>
+
+      {deleteError && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{deleteError}</p>}
 
       <div className="flex items-center gap-1.5 flex-wrap">
         <span className="px-2 py-0.5 rounded-full text-xs bg-stone-100 dark:bg-stone-800 text-stone-600 dark:text-stone-400">

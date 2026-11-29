@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from psycopg_pool import PoolTimeout
 
 import main
 from main import app, authenticated
@@ -33,6 +34,34 @@ def client():
     app.dependency_overrides[authenticated] = lambda: {"sub": "test-user"}
     yield TestClient(app)
     app.dependency_overrides.clear()
+
+
+def test_pantry_pool_timeout_leaves_session_endpoint_available(client, monkeypatch):
+    pantry = MagicMock()
+    pantry.list_items.side_effect = PoolTimeout("test pool timeout")
+    pantry.create_item.side_effect = PoolTimeout("test pool timeout")
+    monkeypatch.setattr(main, "pantry_store", pantry)
+
+    read = client.get("/api/pantry")
+    write = client.post(
+        "/api/pantry",
+        json={
+            "name": "Olive oil",
+            "category": "condiments",
+            "storage_location": "pantry",
+            "quantity": 1,
+            "unit": "bottle",
+        },
+    )
+
+    assert read.status_code == write.status_code == 503
+    assert (
+        read.json()
+        == write.json()
+        == {"detail": "The database is temporarily unavailable. Please try again."}
+    )
+    pantry.create_item.assert_called_once()
+    assert client.get("/api/auth/me").status_code == 401
 
 
 def test_version_requires_authentication():

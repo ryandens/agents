@@ -18,7 +18,7 @@ allowed_emails = ["you@example.com"]
 # the block is optional — shown here because the capacity floor is the one setting with a
 # real cost/latency trade-off behind it.
 #
-# db_min_capacity = 0.5   # Keeps the writer active. Set 0 to allow idle auto-pause.
+# db_min_capacity = 0     # 0 pauses the cluster when idle (cheap, ~15s to resume)
 # db_max_capacity = 2
 # db_seconds_until_auto_pause = 300
 # db_engine_version = "17.4"

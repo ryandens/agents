@@ -1,8 +1,14 @@
 # Aurora PostgreSQL — where the pantry lives.
 #
-# Keep the Serverless v2 writer active by default so the first request after idle
-# traffic does not have to wait for a database resume. For deployments that opt
-# into auto-pause, the application pool can shrink to zero connections.
+# Serverless v2 with a floor of zero ACUs: the app is used a few times a day by one
+# household, so the cluster spends most of its life paused and costs storage only. The
+# price of that is a resume of roughly fifteen seconds on the first connection after an
+# idle stretch, which is why db.py opens its pool with a generous timeout and why the
+# boot health check in user_data.sh polls for two minutes rather than a few seconds.
+#
+# The application pool must also be allowed to shrink to zero connections; otherwise
+# one idle client pins Aurora at its active 0.5-ACU floor and this setting cannot pause.
+# Set db_min_capacity above 0 to trade the money back for a cluster that is always warm.
 
 resource "aws_db_subnet_group" "main" {
   name        = var.project_name
@@ -53,7 +59,7 @@ resource "aws_rds_cluster" "main" {
   serverlessv2_scaling_configuration {
     min_capacity             = var.db_min_capacity
     max_capacity             = var.db_max_capacity
-    seconds_until_auto_pause = var.db_min_capacity == 0 ? var.db_seconds_until_auto_pause : null
+    seconds_until_auto_pause = var.db_seconds_until_auto_pause
   }
 
   # A week of point-in-time recovery. The pantry is hand-entered data that exists

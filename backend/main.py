@@ -17,7 +17,7 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 from pydantic import BaseModel, Field
 from starlette.datastructures import Headers
 from starlette.middleware.sessions import SessionMiddleware
@@ -177,6 +177,19 @@ class LimitRequestBody:
 
 
 app = FastAPI(lifespan=lifespan)
+
+
+@app.exception_handler(PoolTimeout)
+async def database_pool_timeout(request: Request, exc: PoolTimeout) -> JSONResponse:
+    logger.warning(
+        "database connection unavailable for %s %s", request.method, request.url.path
+    )
+    return JSONResponse(
+        status_code=503,
+        content={
+            "detail": "The database is temporarily unavailable. Please try again."
+        },
+    )
 
 
 @app.middleware("http")
