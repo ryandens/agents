@@ -217,9 +217,9 @@ variable "db_engine_version" {
 }
 
 variable "db_min_capacity" {
-  description = "Aurora Serverless v2 floor, in ACUs. 0 lets the cluster pause when idle and is what makes this affordable for a household-sized app; the cost is roughly fifteen seconds to resume on the first connection afterwards. Set 0.5 or more to keep it always warm."
+  description = "Aurora Serverless v2 floor, in ACUs. The default of 0.5 keeps the database available for the first request. Set 0 to allow auto-pause and save idle compute at the cost of resume latency."
   type        = number
-  default     = 0
+  default     = 0.5
 
   validation {
     condition     = var.db_min_capacity == 0 || (var.db_min_capacity >= 0.5 && var.db_min_capacity <= 256 && var.db_min_capacity * 2 == floor(var.db_min_capacity * 2))
