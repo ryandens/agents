@@ -616,18 +616,36 @@ service restart. Set `sentry_dsn = ""` to disable reporting.
 
 For local testing, export `SENTRY_DSN` before starting the backend. Both SDKs
 set Sentry's native `environment` field from `SENTRY_ENVIRONMENT`. It defaults to
-`development` locally, and the EC2 service sets it to `production`. Sentry
+`development` locally, and the EC2 service sets it to `production`. Processes with
+`CI=true` or `CI=1` report to `ci`, and the Dagger smoke service explicitly uses
+`ci`. Sentry
 creates each environment when it receives its first event, and you can select
 it in the Issues environment filter. Tagged release images set both SDKs'
 `release` to `agents@<full-git-sha>`. This ID stays with the image across
 promotions and rollbacks. The app's visible version still comes from
-`/api/version`. Backend events contain exception types and stack traces.
-The SDK removes request data, exception messages, local variables, and breadcrumbs.
+`/api/version`. Backend events contain exception types, redacted messages, stack
+traces with five lines of source context, route transactions, HTTP methods, and
+static exception-log messages. The SDK removes request URLs, headers and bodies,
+user data, log arguments, extras, local variables, and breadcrumbs. Both SDKs
+redact URLs, email addresses, Bearer credentials, and common credential assignments
+in exception messages and limit messages to 2,000 characters. Redaction cannot
+recognize arbitrary user text: do not embed chat, browsing history, or upstream
+response bodies in exceptions.
+
+For a synthetic delivery check, run `python -m monitoring_smoke_test` from
+`backend/` with the app's Python environment and `SENTRY_DSN` configured (or run
+that module in the app container). It forces `ci` before initializing the SDK and
+uses a separate smoke-test fingerprint. Tagged `deployment_smoke_test` and
+`monitoring_smoke_test` exceptions are also forced into `ci`, even if a caller
+inherits production configuration. Check the event ID in Sentry to confirm actual
+delivery. Existing events keep their original environment and stripped contents;
+the new diagnostics apply to events captured after deploying this change.
 
 The Next.js static export picks up the same public HTTPS DSN at runtime after
 sign-in. The browser reports uncaught JavaScript errors, unhandled promise
 rejections, and errors that reach the app-wide React boundary. Browser events
-contain release information, exception types, and stack locations and Debug IDs
+contain release information, exception types, redacted messages, function names,
+handled/unhandled mechanisms, and stack locations and Debug IDs
 for the app's bundled JavaScript. The browser receives no Sentry auth token or
 private key.
 
