@@ -472,14 +472,15 @@ just db-tunnel      # 127.0.0.1:15432 -> Aurora, until you Ctrl-C
 
 The cluster scales to **zero** ACUs after an hour idle, which is what makes it affordable
 for a household-sized app. The cost is that the first connection after a quiet stretch
-waits roughly fifteen seconds for the cluster to resume — `db.py` opens its pool with a
-60-second timeout for exactly this reason. Set `db_min_capacity = 0.5` to keep it warm
-instead. Backups are retained for 7 days, storage is encrypted, and deletion protection is
+waits roughly fifteen seconds for the cluster to resume. The connection pool starts
+empty and releases idle connections so the cluster can pause again. Set
+`db_min_capacity = 0.5` to keep it warm instead. Backups are retained for 7 days, storage is encrypted, and deletion protection is
 on, so a `terraform destroy` fails rather than quietly taking the pantry with it.
 
-`/health` now reports the database, not just the process, so a container that starts
-without being able to reach Aurora fails the boot gate in `user_data.sh` and the rollout
-gate in `just restart` instead of serving a broken pantry.
+`/health` reports process liveness only and never accesses the database. Boot checks,
+`just restart`, and monitoring can poll it without resuming Aurora or preventing its
+auto-pause. A healthy response does not imply database availability; API operations
+that need the database handle its resume latency and connection failures.
 
 When a write can't acquire a database connection, the production API queues the
 validated write on the EC2 instance and responds with HTTP `202 Accepted`. Follow
@@ -741,8 +742,8 @@ an existing test database; fixtures truncate it, so use a disposable database.
 `alembic upgrade head`, and checks the frontend/API/CLI seams against a separate
 Postgres service. This is the same smoke check CI runs.
 
-`scripts/smoke_test.py` checks a running container end to end: that `/health` reports a
-database it actually reached, `/` serves the React app, `/api/*` still reaches FastAPI
+`scripts/smoke_test.py` checks a running container end to end: that `/health` reports
+process liveness, `/` serves the React app, `/api/*` still reaches FastAPI
 rather than the static mount, and `/pantry` redirects to `/pantry/`. It is stdlib-only, so
 CI runs it without installing anything. Point it at any deployment:
 

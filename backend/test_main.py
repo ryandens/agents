@@ -201,43 +201,41 @@ def test_chat_skips_empty_messages(client):
 
 
 # --- Health ---
-#
-# /health is the gate user_data.sh waits on at boot and `just restart` waits on after a
-# rollout, so what it does when the database is missing is load-bearing, not cosmetic.
 
 
-def test_health_is_unhealthy_without_a_database(client):
-    """No pool means the app came up without its data — that is not 'ok'."""
-    assert main.pool is None
-    resp = client.get("/health")
-    assert resp.status_code == 503
-    assert resp.json()["status"] == "error"
+def test_health_is_ok_without_a_database(monkeypatch):
+    monkeypatch.setattr(main, "pool", None)
+    resp = TestClient(app).get("/health")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}
 
 
-def test_health_is_unhealthy_when_the_database_does_not_answer(client, monkeypatch):
-    monkeypatch.setattr(main, "pool", MagicMock())
-    monkeypatch.setattr(main.db, "ping", MagicMock(side_effect=OSError("no route")))
+def test_health_never_acquires_a_database_connection(monkeypatch):
+    pool = MagicMock()
+    pool.connection.side_effect = OSError("database paused or unreachable")
+    monkeypatch.setattr(main, "pool", pool)
 
-    resp = client.get("/health")
-    assert resp.status_code == 503
-    assert resp.json()["database"] == "unreachable"
+    # Anonymous monitoring can poll repeatedly without waking Aurora or extending its
+    # idle timer. A failed connection attempt must not be swallowed by the handler.
+    client = TestClient(app)
+    for _ in range(3):
+        resp = client.get("/health")
+        assert resp.status_code == 200
+        assert resp.json() == {"status": "ok"}
+    pool.connection.assert_not_called()
 
 
 def test_lifespan_serves_health_against_a_migrated_database(
     migrated_database, monkeypatch
 ):
-    """The startup path end to end: connect, then answer /health.
-
-    Exercises what production actually runs, rather than the dependency override the
-    pantry API tests use — nothing else would catch a pool that is never opened.
-    """
+    """The startup path opens a pool and serves process liveness."""
     monkeypatch.setenv("DATABASE_URL", migrated_database)
 
     with TestClient(app) as started:
         assert main.pool is not None
         resp = started.get("/health")
         assert resp.status_code == 200
-        assert resp.json() == {"status": "ok", "database": "ok"}
+        assert resp.json() == {"status": "ok"}
 
     # Shut down cleanly, so a later test cannot pick up a closed pool.
     assert main.pool is None
@@ -255,7 +253,7 @@ def test_lifespan_does_not_create_the_schema(unmigrated_database, monkeypatch):
 
     with TestClient(app) as started:
         assert main.pool is not None
-        # The process is up and the database answers, which is all /health claims.
+        # The process is up; /health makes no claim about the database.
         assert started.get("/health").status_code == 200
 
         with main.pool.connection() as conn:
