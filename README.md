@@ -111,7 +111,8 @@ the Anthropic key (override with `OP_OAUTH_ITEM` / `OP_API_KEY_ITEM`). It genera
 `SESSION_SECRET` on first run and preserves it afterwards, so re-running does not sign
 you out.
 
-It also writes `infrastructure/terraform.tfvars`, which needs two values `.env` has no
+It also writes `infrastructure/terraform.tfvars`, including the optional Sentry DSN
+from the same item's `sentry_dsn` or `dsn` field, and two values `.env` has no
 use for: `tailscale_auth_key` and `tailscale_tailnet`. Those come from the same 1Password
 item — any field labelled `tailscale_auth_key` / `auth_key` / `authkey` for the key, and
 `tailscale_tailnet` / `tailnet` / `tailnet_name` for the tailnet, in a section or not.
@@ -604,8 +605,10 @@ in `terraform.tfvars` and running `just deploy` takes effect on the restart.
 
 ### Error monitoring
 
-Set `sentry_dsn` to your Sentry project's DSN in
-`infrastructure/sentry.auto.tfvars`. Terraform stores it in Parameter Store, and
+Add your Sentry project's DSN to the `sentry_dsn` or `dsn` field on the
+`agents.ryandens.com` 1Password item, then run `just env-sync`. It writes
+`sentry_dsn` into `infrastructure/terraform.tfvars`, preserving the existing value
+if the field is unavailable. You can also set it in that file by hand. Terraform stores it in Parameter Store, and
 the service reads it at startup. The first deployment of the integration changes
 EC2 user data and replaces the instance. Follow the replacement guidance above
 before running `just deploy`. DSN changes after that take effect at the next
