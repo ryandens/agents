@@ -70,6 +70,38 @@ def test_version_requires_authentication():
     assert "version" not in response.json()
 
 
+def test_browser_monitoring_requires_authentication():
+    assert TestClient(app).get("/api/browser-monitoring").status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("dsn", "is_public"),
+    [
+        ("", False),
+        (
+            "https://0123456789abcdef0123456789abcdef:secret@o1.ingest.sentry.io/42",
+            False,
+        ),
+        (
+            "https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42?token=secret",
+            False,
+        ),
+        ("https://0123456789abcdef0123456789abcdef@o1.ingest.sentry.io/42", True),
+    ],
+)
+def test_browser_monitoring_only_serves_public_dsn(client, monkeypatch, dsn, is_public):
+    monkeypatch.setenv("SENTRY_DSN", dsn)
+    monkeypatch.setenv("SENTRY_ENVIRONMENT", "test")
+    monkeypatch.setenv("SENTRY_RELEASE", "test-release")
+    response = client.get("/api/browser-monitoring")
+    assert response.json() == {
+        "dsn": dsn if is_public else None,
+        "environment": "test",
+        "release": "test-release",
+    }
+    assert response.headers["cache-control"] == "no-store"
+
+
 @pytest.mark.parametrize("release", ["0.7.0-rc.1", "0.7.0"])
 def test_version_reports_runtime_release(client, monkeypatch, release):
     # Promotion changes the runtime label while keeping the exact same image digest.

@@ -163,6 +163,13 @@ env-sync:
     # prompt — terraform has no default for it.
     app_version="$(read_tfvars app_version)"
 
+    # Optional monitoring DSN from the app's 1Password item. Preserve the deployed
+    # value if the field is unavailable, just like the other deploy-side values.
+    sentry_dsn="$(op_field "$oauth_item" sentry_dsn dsn || true)"
+    if [ -z "$sentry_dsn" ]; then
+        sentry_dsn="$(read_tfvars sentry_dsn)"
+    fi
+
     # Tailscale is the deployed app's only way in, so these are deploy-side only — none
     # of them belong in .env, where nothing reads them.
     #
@@ -266,6 +273,9 @@ env-sync:
             echo "# terraform.tfvars — terraform prompts for it until it is set."
             echo "# anthropic_api_key = \"\""
         fi
+        echo ""
+        echo "# Optional Sentry monitoring; an empty DSN disables reporting."
+        echo "sentry_dsn = \"$(hcl "$sentry_dsn")\""
         echo ""
         echo "# The only thing restricting who can use the deployed app."
         if [ -n "$allowed_emails_hcl" ]; then

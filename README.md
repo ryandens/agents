@@ -111,7 +111,8 @@ the Anthropic key (override with `OP_OAUTH_ITEM` / `OP_API_KEY_ITEM`). It genera
 `SESSION_SECRET` on first run and preserves it afterwards, so re-running does not sign
 you out.
 
-It also writes `infrastructure/terraform.tfvars`, which needs two values `.env` has no
+It also writes `infrastructure/terraform.tfvars`, including the optional Sentry DSN
+from the same item's `sentry_dsn` or `dsn` field, and two values `.env` has no
 use for: `tailscale_auth_key` and `tailscale_tailnet`. Those come from the same 1Password
 item — any field labelled `tailscale_auth_key` / `auth_key` / `authkey` for the key, and
 `tailscale_tailnet` / `tailnet` / `tailnet_name` for the tailnet, in a section or not.
@@ -601,6 +602,44 @@ update rather than a floating lookup or a targeted apply.
 Changing config works exactly the same way. `allowed_emails`, `allowed_service_accounts`,
 `google_client_id` and the derived `app_base_url` are all parameters now, so editing one
 in `terraform.tfvars` and running `just deploy` takes effect on the restart.
+
+### Error monitoring
+
+Add your Sentry project's DSN to the `sentry_dsn` or `dsn` field on the
+`agents.ryandens.com` 1Password item, then run `just env-sync`. It writes
+`sentry_dsn` into `infrastructure/terraform.tfvars`, preserving the existing value
+if the field is unavailable. You can also set it in that file by hand. Terraform stores it in Parameter Store, and
+the service reads it at startup. The first deployment of the integration changes
+EC2 user data and replaces the instance. Follow the replacement guidance above
+before running `just deploy`. DSN changes after that take effect at the next
+service restart. Set `sentry_dsn = ""` to disable reporting.
+
+For local testing, export `SENTRY_DSN` before starting the backend. Both SDKs
+set Sentry's native `environment` field from `SENTRY_ENVIRONMENT`. It defaults to
+`development` locally, and the EC2 service sets it to `production`. Sentry
+creates each environment when it receives its first event, and you can select
+it in the Issues environment filter. Tagged release images set both SDKs'
+`release` to `agents@<full-git-sha>`. This ID stays with the image across
+promotions and rollbacks. The app's visible version still comes from
+`/api/version`. Backend events contain exception types and stack traces.
+The SDK removes request data, exception messages, local variables, and breadcrumbs.
+
+The Next.js static export picks up the same public HTTPS DSN at runtime after
+sign-in. The browser reports uncaught JavaScript errors, unhandled promise
+rejections, and errors that reach the app-wide React boundary. Browser events
+contain release information, exception types, and stack locations and Debug IDs
+for the app's bundled JavaScript. The browser receives no Sentry auth token or
+private key.
+
+To enable source map uploads, set the GitHub Actions variables `SENTRY_ORG` and
+`SENTRY_PROJECT` (the organization and project slugs for the configured DSN)
+and the repository secret `SENTRY_AUTH_TOKEN` (a Sentry CI token with
+`org:ci` scope). The tagged release workflow creates the Sentry release and
+uploads source maps from the same frontend build it packages into both image
+architectures. It finalizes the Sentry release after publishing the image.
+Production deployments continue through `just deploy`. Source maps contain
+frontend source and are sent to Sentry during upload. The application image
+contains only the browser assets and their embedded Debug IDs.
 
 ### Migrations
 

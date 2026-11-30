@@ -23,6 +23,7 @@ const devProxy: Pick<NextConfig, "rewrites" | "skipTrailingSlashRedirect"> =
 
 const nextConfig: NextConfig = {
   output: "export",
+  productionBrowserSourceMaps: process.env.SENTRY_BUILD_SOURCEMAPS === "1",
   trailingSlash: true,
   images: { unoptimized: true },
   ...devProxy,

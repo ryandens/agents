@@ -41,7 +41,12 @@ COPY frontend/ /src
 # export carries no client ID and is identical for every environment.
 # Preserve compiler state across source edits; static output remains in /src/out.
 RUN --mount=type=cache,id=agents-nextjs-build,target=/src/.next/cache,sharing=locked \
-    pnpm run build
+    SENTRY_BUILD_SOURCEMAPS=1 pnpm run build && \
+    pnpm exec sentry-cli sourcemaps inject out/_next/static/chunks && \
+    test -n "$(find out/_next/static/chunks -name '*.js.map' -print -quit)"
+
+FROM frontend AS frontend-static
+RUN find out -type f -name '*.map' -delete
 
 
 # Build with the same Python minor and distribution as the runtime image.
@@ -68,15 +73,12 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     awk '{print $1}' /tmp/sfw-checksums | grep -Fx "$checksum" && \
     sfw uv sync --locked --package agents --no-dev --no-install-workspace
 
-FROM cgr.dev/chainguard/python:latest@sha256:996acbcf4149df29073e8063aa0fe504f548eb019c37b80828d1465f9dfdbb54
+FROM cgr.dev/chainguard/python:latest@sha256:996acbcf4149df29073e8063aa0fe504f548eb019c37b80828d1465f9dfdbb54 AS runtime
 
 WORKDIR /app
 
 COPY --from=builder --chown=nonroot:nonroot /app/.venv /app/.venv
 COPY --chown=nonroot:nonroot backend/ /app
-
-# Where main.py's STATIC_DIR looks by default
-COPY --from=frontend --chown=nonroot:nonroot /src/out /app/static
 
 ENV PATH="/app/.venv/bin:$PATH"
 
@@ -86,3 +88,7 @@ USER nonroot
 
 ENTRYPOINT ["/app/.venv/bin/uvicorn"]
 CMD ["main:app", "--host", "0.0.0.0", "--port", "8080"]
+
+FROM runtime AS app
+# Where main.py's STATIC_DIR looks by default
+COPY --from=frontend-static --chown=nonroot:nonroot /src/out /app/static

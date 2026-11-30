@@ -62,6 +62,7 @@ ExecStartPre=/bin/bash -c 'set -e; set -o pipefail; \
     allowed_emails="$(ssm ${allowed_emails_parameter_name})"; \
     database_url="$(ssm ${database_url_parameter_name})"; \
     app_version="$(ssm ${app_version_parameter_name})"; \
+    sentry_dsn="$(ssm ${sentry_dsn_parameter_name})"; \
     allowed_service_accounts="$(ssm ${allowed_service_accounts_parameter_name} 2> /dev/null || case $? in 0|254) true;; *) false;; esac)"; \
     umask 077; \
     { \
@@ -71,6 +72,8 @@ ExecStartPre=/bin/bash -c 'set -e; set -o pipefail; \
         printf "GOOGLE_CLIENT_ID=%%s\n" "$google_client_id"; \
         printf "APP_BASE_URL=%%s\n" "$app_base_url"; \
         printf "APP_VERSION=%%s\n" "$app_version"; \
+        if [ "$sentry_dsn" != disabled ]; then printf "SENTRY_DSN=%%s\n" "$sentry_dsn"; fi; \
+        printf "SENTRY_ENVIRONMENT=production\n"; \
         printf "ALLOWED_EMAILS=%%s\n" "$allowed_emails"; \
         printf "ALLOWED_SERVICE_ACCOUNTS=%%s\n" "$allowed_service_accounts"; \
         printf "DATABASE_URL=%%s\n" "$database_url"; \

@@ -12,12 +12,14 @@
   },
   "dependencies": {
     "@ai-sdk/react": "^4.0.189",
+    "@sentry/browser": "^11.20.0",
     "ai": "^7.0.184",
     "next": "16.4.6",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@sentry/cli": "^3.8.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
