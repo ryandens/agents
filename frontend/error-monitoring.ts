@@ -1,12 +1,14 @@
 import type { ErrorEvent } from "@sentry/browser";
 
 export function redactMessage(value: string): string {
-  return value
+  // Bound scanning before redaction, including secrets cut inside a quoted value.
+  const redacted = value.slice(0, 2000)
     .replace(/\b[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\s<>"']+/g, "[url]")
-    .replace(/[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g, "[email]")
+    .replace(/(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}/g, "[email]")
     .replace(/\bbearer\s+\S+/gi, "Bearer [redacted]")
-    .replace(/\b(password|passwd|(?:access[_-]?|refresh[_-]?)?token|(?:client[_-]?)?secret|api[_-]?key|authorization)\b(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;"'}]+)/gi, "$1$2[redacted]")
+    .replace(/\b(password|passwd|(?:access[_-]?|refresh[_-]?)?token|(?:client[_-]?)?secret|api[_-]?key|authorization)\b(["']?\s*[:=]\s*)(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|[^\s,;"'}]+)/gi, "$1$2[redacted]")
     .slice(0, 2000);
+  return value.length > 2000 ? `${redacted.slice(0, 1988)} [truncated]` : redacted;
 }
 
 function bundlePath(url: string | undefined): string | undefined {

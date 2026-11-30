@@ -1,5 +1,9 @@
+import json
 import logging
+import re
 
+import anthropic
+import httpx2
 import pytest
 import sentry_sdk
 from sentry_sdk.transport import Transport
@@ -87,6 +91,25 @@ def test_messages_keep_diagnostics_without_common_secrets():
     )
 
 
+@pytest.mark.parametrize(
+    "message",
+    ["x" * 64000, 'password="{}'.format("s" * 64000), "token='{}".format("s" * 64000)],
+)
+def test_redaction_bounds_work_and_handles_secrets_cut_by_limit(monkeypatch, message):
+    original_sub = re.sub
+
+    def bounded_sub(pattern, replacement, text, *args, **kwargs):
+        assert len(text) <= 2000
+        return original_sub(pattern, replacement, text, *args, **kwargs)
+
+    monkeypatch.setattr(re, "sub", bounded_sub)
+    result = redact_message(message)
+    assert len(result) <= 2000
+    assert result.endswith(" [truncated]")
+    if message.startswith(("password", "token")):
+        assert result.split("=", 1)[1] == "[redacted] [truncated]"
+
+
 def test_logging_context_and_route_survive_without_request_payload():
     record = logging.LogRecord(
         "main", logging.ERROR, __file__, 1, "chat stream failed", (), None
@@ -109,7 +132,8 @@ def test_logging_context_and_route_survive_without_request_payload():
     assert result["transaction"] == "/api/chat"
 
 
-def test_real_sdk_envelope_has_source_and_redacted_cause_without_locals(monkeypatch):
+@pytest.fixture
+def sentry_capture(monkeypatch):
     options = {}
     events = []
 
@@ -131,11 +155,16 @@ def test_real_sdk_envelope_has_source_and_redacted_cause_without_locals(monkeypa
         sentry_sdk.new_scope() as scope,
     ):
         scope.set_client(client)
-        scope.set_tag("deployment_smoke_test", "test")
-        try:
-            raise ValueError("connection refused token=secret")
-        except ValueError as error:
-            scope.capture_exception(error)
+        yield scope, events
+
+
+def test_real_sdk_envelope_has_source_and_redacted_cause_without_locals(sentry_capture):
+    scope, events = sentry_capture
+    scope.set_tag("deployment_smoke_test", "test")
+    try:
+        raise ValueError("connection refused token=secret")
+    except ValueError as error:
+        scope.capture_exception(error)
 
     assert len(events) == 1
     event = events[0]
@@ -149,3 +178,50 @@ def test_real_sdk_envelope_has_source_and_redacted_cause_without_locals(monkeypa
     assert "vars" not in frame
     assert "request" not in event
     assert "user" not in event
+
+
+@pytest.mark.parametrize("mode", ["plain", "wrapped", "group"])
+def test_anthropic_envelope_keeps_diagnostics_without_upstream_body(
+    sentry_capture, mode
+):
+    scope, events = sentry_capture
+    private_note = f"private_workout_{mode}"
+    response = httpx2.Response(
+        400,
+        request=httpx2.Request("POST", "https://api.anthropic.com/v1/messages"),
+        headers={"request-id": "req_synthetic123"},
+        json={
+            "error": {
+                "type": "invalid_request_error",
+                "message": private_note,
+            }
+        },
+    )
+    with anthropic.Anthropic(api_key="synthetic-key") as client:
+        upstream = client._make_status_error_from_response(response)
+    try:
+        try:
+            raise upstream
+        except anthropic.APIError as error:
+            if mode == "group":
+                raise ExceptionGroup("upstream batch failed", [error]) from None
+            if mode == "wrapped":
+                raise RuntimeError("chat stream failed") from error
+            raise
+    except (anthropic.APIError, RuntimeError, ExceptionGroup) as error:
+        scope.capture_exception(error)
+
+    assert len(events) == 1
+    event = events[0]
+    exceptions = event["exception"]["values"]
+    upstream_event = next(
+        value for value in exceptions if value["type"] == "BadRequestError"
+    )
+    assert (
+        upstream_event["value"]
+        == "Anthropic HTTP 400 (invalid_request_error); request_id=req_synthetic123"
+    )
+    assert upstream_event["stacktrace"]["frames"]
+    assert private_note not in json.dumps(event)
+    if mode == "wrapped":
+        assert exceptions[-1]["value"] == "chat stream failed"

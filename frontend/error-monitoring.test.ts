@@ -38,4 +38,16 @@ describe("Sentry event diagnostics", () => {
     expect(redactMessage('connection refused https://user:pass@db.example/db person@example.com token=secret password="two words" access_token=private Bearer abc'))
       .toBe('connection refused [url] [email] token=[redacted] password=[redacted] access_token=[redacted] Bearer [redacted]');
   });
+
+  it("bounds redaction work for long messages", () => {
+    const start = performance.now();
+    const result = redactMessage("x".repeat(64000));
+    expect(performance.now() - start).toBeLessThan(1000);
+    expect(result.length).toBeLessThanOrEqual(2000);
+    expect(result.endsWith(" [truncated]")).toBe(true);
+  });
+
+  it.each(['password="', "token='"])("redacts quoted secrets cut by the limit: %s", (prefix) => {
+    expect(redactMessage(prefix + "s".repeat(64000))).toBe(`${prefix.split("=")[0]}=[redacted] [truncated]`);
+  });
 });

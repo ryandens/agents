@@ -632,6 +632,13 @@ in exception messages and limit messages to 2,000 characters. Redaction cannot
 recognize arbitrary user text: do not embed chat, browsing history, or upstream
 response bodies in exceptions.
 
+Anthropic SDK exceptions are normalized separately because their messages can
+contain upstream response bodies. Sentry retains the exception class and stack,
+HTTP status, recognized error category, and a validated provider request ID when
+available, including for wrapped exceptions. It omits the upstream message and
+response body. Redaction scans at most the first 2,000 characters of other
+messages, handles quoted secrets cut by that limit, and marks truncated messages.
+
 For a synthetic delivery check, run `python -m monitoring_smoke_test` from
 `backend/` with the app's Python environment and `SENTRY_DSN` configured (or run
 that module in the app container). It forces `ci` before initializing the SDK and
