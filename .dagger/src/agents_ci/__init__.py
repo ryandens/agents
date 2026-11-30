@@ -788,6 +788,7 @@ class AgentsCi:
             .with_env_variable("GOOGLE_CLIENT_ID", "smoke-test")
             .with_env_variable("GOOGLE_CLIENT_SECRET", "smoke-test")
             .with_env_variable("ALLOWED_EMAILS", "smoke@example.com")
+            .with_env_variable("SENTRY_ENVIRONMENT", "ci")
         )
         await configured.with_exec(
             [
