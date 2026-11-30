@@ -100,7 +100,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     # rather than being silently papered over at startup.
     pantry_store = PantryStore(pool)
     browser_history_store = BrowserHistoryStore(pool)
-    logger.info("connected to the pantry database")
+    logger.info("initialized the pantry database pool")
     worker = (
         asyncio.create_task(process_operations(operations, pool, stop))
         if operations is not None
@@ -470,26 +470,12 @@ def browser_monitoring(_: AuthenticatedUser):
 
 @app.get("/health")
 def health():
-    """Readiness, including the database.
+    """Process liveness without database access.
 
-    user_data.sh waits on this before declaring a boot good and `just restart` waits on
-    it before declaring a rollout good, so it has to fail when the app is up but cannot
-    reach its data — an app that answers 200 with a dead database would let a broken
-    deploy through both gates.
+    Monitoring and boot/rollout checks must not wake a paused Aurora cluster or keep
+    it running. Database availability is handled by the API operations that need it.
     """
-    if pool is None:
-        return JSONResponse(
-            status_code=503, content={"status": "error", "database": "not configured"}
-        )
-    try:
-        db.ping(pool)
-    except Exception:
-        logger.exception("health check could not reach the database")
-        return JSONResponse(
-            status_code=503,
-            content={"status": "error", "database": "unreachable"},
-        )
-    return {"status": "ok", "database": "ok"}
+    return {"status": "ok"}
 
 
 @app.post("/api/chat")

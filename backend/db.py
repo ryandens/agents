@@ -128,12 +128,9 @@ class AppConnectionPool(ConnectionPool):
 def open_pool(
     url: str | None = None, *, timeout: float = 60.0, iam_auth: bool | None = None
 ) -> ConnectionPool:
-    """Open a pool and wait for the first connection to succeed.
+    """Open a pool with no initial connections so idle Aurora can stay paused.
 
-    Waiting matters in production: an idle Aurora Serverless v2 cluster scales to zero
-    and takes some seconds to resume, and the boot health check is what decides whether
-    the deploy was good. Failing fast on a paused database would fail every deploy that
-    happened to follow a quiet night, so the timeout is generous rather than tight.
+    Connections are acquired by database operations, never by the health check.
     """
     if iam_auth is None:
         iam_auth = iam_auth_enabled()
@@ -163,9 +160,3 @@ def open_pool(
     )
     pool.open(wait=True, timeout=timeout)
     return pool
-
-
-def ping(pool: ConnectionPool, *, timeout: float = 5.0) -> None:
-    """Raise if the database is not answering. Used by /health."""
-    with pool.connection(timeout=timeout) as conn:
-        conn.execute("SELECT 1")
