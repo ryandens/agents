@@ -5,10 +5,10 @@
 # Match dagger/socket-firewall's verified release artifacts. The native frontend
 # stage and target Python stage need different binaries during cross-platform builds.
 FROM scratch AS socket-amd64
-ADD https://github.com/SocketDev/sfw-free/releases/download/v1.16.0/sfw-free-linux-x86_64 /sfw
+ADD https://github.com/SocketDev/sfw-free/releases/download/v1.16.1/sfw-free-linux-x86_64 /sfw
 
 FROM scratch AS socket-arm64
-ADD https://github.com/SocketDev/sfw-free/releases/download/v1.16.0/sfw-free-linux-arm64 /sfw
+ADD https://github.com/SocketDev/sfw-free/releases/download/v1.16.1/sfw-free-linux-arm64 /sfw
 
 FROM socket-${BUILDARCH} AS socket-build
 FROM socket-${TARGETARCH} AS socket-target
