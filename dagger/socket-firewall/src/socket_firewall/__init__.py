@@ -8,7 +8,7 @@ from dagger_clients.core import Container, File, core
 from dagger import Doc, function, object_type
 
 # renovate: datasource=github-releases depName=SocketDev/sfw-free
-VERSION = "v1.16.0"
+VERSION = "v1.16.1"
 RELEASES = {"amd64": "x86_64", "arm64": "arm64"}
 CHECKSUMS = {
     name: f"sha256:{checksum}"
