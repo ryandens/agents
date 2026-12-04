@@ -189,13 +189,13 @@ importers:
   .:
     dependencies:
       '@ai-sdk/react':
-        specifier: ^4.0.194
+        specifier: ^4.0.195
         version: 4.0.195(react@19.3.1)(zod@4.6.7)
       '@sentry/browser':
         specifier: ^11.21.0
         version: 11.21.0
       ai:
-        specifier: ^7.0.189
+        specifier: ^7.1.0
         version: 7.1.0(zod@4.6.7)
       next:
         specifier: 16.4.6
