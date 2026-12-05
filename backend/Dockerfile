@@ -17,7 +17,7 @@ FROM socket-${TARGETARCH} AS socket-target
 # rather than emulating the whole Node toolchain for each target architecture.
 FROM --platform=$BUILDPLATFORM ghcr.io/pnpm/pnpm:12.25.1@sha256:8a5af8c53326884c96ba3a339db7df8e8f80da63e2fb5518100924b73129a9ff AS pnpm
 
-FROM --platform=$BUILDPLATFORM node:26.13.1-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS frontend
+FROM --platform=$BUILDPLATFORM node:26.14.0-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS frontend
 
 WORKDIR /src
 
