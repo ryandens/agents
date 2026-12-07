@@ -660,9 +660,10 @@ private key.
 To enable source map uploads, set the GitHub Actions variables `SENTRY_ORG` and
 `SENTRY_PROJECT` (the organization and project slugs for the configured DSN)
 and the repository secret `SENTRY_AUTH_TOKEN` (a Sentry CI token with
-`org:ci` scope). The tagged release workflow creates the Sentry release and
-uploads source maps from the same frontend build it packages into both image
-architectures. It finalizes the Sentry release after publishing the image.
+`org:ci` scope). The tagged release workflow uses the pinned
+`getsentry/action-release` action to create the Sentry release, inject Debug IDs,
+and upload source maps. It packages that modified frontend export into both image
+architectures and uses the action to finalize the release after publishing the image.
 Production deployments continue through `just deploy`. Source maps contain
 frontend source and are sent to Sentry during upload. The application image
 contains only the browser assets and their embedded Debug IDs.

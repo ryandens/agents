@@ -42,7 +42,6 @@ COPY frontend/ /src
 # Preserve compiler state across source edits; static output remains in /src/out.
 RUN --mount=type=cache,id=agents-nextjs-build,target=/src/.next/cache,sharing=locked \
     SENTRY_BUILD_SOURCEMAPS=1 pnpm run build && \
-    pnpm exec sentry-cli sourcemaps inject out/_next/static/chunks && \
     test -n "$(find out/_next/static/chunks -name '*.js.map' -print -quit)"
 
 FROM frontend AS frontend-static

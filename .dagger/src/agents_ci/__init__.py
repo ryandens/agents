@@ -605,19 +605,8 @@ class AgentsCi:
 
     @function
     async def frontend_release_assets(self) -> Directory:
-        """Export the exact frontend release build and its locked Sentry CLI."""
-        frontend = await self._frontend_export()
-        cli_path = (
-            await frontend.with_exec(
-                ["node", "-p", "require('@sentry/cli').SentryCli.getPath()"]
-            ).stdout()
-        ).strip()
-        return (
-            core()
-            .directory()
-            .with_directory("out", frontend.directory("/src/out"))
-            .with_file("sentry-cli", frontend.file(cli_path), permissions=0o755)
-        )
+        """Export the frontend with source maps for Sentry's release action."""
+        return (await self._frontend_export()).directory("/src/out")
 
     @check
     @function
