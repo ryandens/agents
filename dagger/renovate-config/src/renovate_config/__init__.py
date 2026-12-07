@@ -3,7 +3,7 @@ from dagger_clients.core import Container, Directory, core
 from dagger import function, object_type
 
 # renovate: datasource=docker depName=ghcr.io/renovatebot/renovate
-IMAGE = "ghcr.io/renovatebot/renovate:45.17.1@sha256:036709d766e66f91e64e20dceea946bcdfc80db3236c19efadaa3ff4cfb40194"
+IMAGE = "ghcr.io/renovatebot/renovate:45.20.1@sha256:8c90c1ab6e1026a6f5565c0f06dc802c956315e336ae79b2a8fc286a553fac64"
 
 
 @object_type
