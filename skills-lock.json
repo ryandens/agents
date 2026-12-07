@@ -1,16 +1,17 @@
 {
-  "version": 1,
   "skills": {
     "conventional-gitmoji-commit": {
+      "computedHash": "b0b095aad3bb12ccb3eb22a807912abb7a7c7ac2418dab9c797b1756ec144dd1",
       "source": "beiyanyunyi/skills",
-      "sourceType": "github",
-      "computedHash": "9cd3f29848795ce41f8a582415ccc4cc8f299f12bbaadc64e537e3397bdcef9b"
+      "sourceType": "github"
     },
     "open-code-review-delegate": {
-      "source": "alibaba/open-code-review",
-      "sourceType": "github",
+      "commit": "22cfc246eec3436e19716c3f2af8a3d7a4bbbf38",
+      "computedHash": "d3e445be2d49015039f3f03a304baa2816f6d8ed83afff635e240b0ba8b68861",
       "skillPath": "skills/open-code-review-delegate/SKILL.md",
-      "computedHash": "8aff90347afaf66929c91860009cabb6e34dc01afeb6de5f3f655872836fb244"
+      "source": "alibaba/open-code-review",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }
