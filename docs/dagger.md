@@ -144,9 +144,12 @@ Repository rules must match the layer being merged.
 
 Tagged releases run the full Dagger check suite before acquiring AWS OIDC credentials.
 The workflow exports the frontend once with `frontend-release-assets`. When
-Sentry is configured, GitHub Actions uses the export's locked Sentry CLI to
-upload its source maps. Both image architectures receive that same export
-without maps and carry the commit-based Sentry release ID.
+Sentry is configured, the pinned `getsentry/action-release` action injects Debug
+IDs into the exported JavaScript and uploads its source maps. The export lives in
+`frontend/out` so the action's container can access it in the GitHub workspace.
+Both image architectures receive that modified export without maps and carry the
+commit-based Sentry release ID. A second action step finalizes the Sentry release
+only after the image is published. The frontend has no direct Sentry CLI dependency.
 The explicit `publish` function receives the ECR password as a Dagger Secret and
 publishes both platforms, returning the manifest digest for the job summary. It is
 not a check and is never invoked by `dagger check`. No release is published by local

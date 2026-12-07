@@ -1,6 +1,4 @@
 allowBuilds:
-  # The locked platform dependency supplies the CLI binary.
-  '@sentry/cli': false
   unrs-resolver: true
 overrides:
   # GHSA-g3hv-75wg-m249: remove once typescript-estree accepts minimatch >=11.0.1.
