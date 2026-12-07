@@ -39,7 +39,7 @@ dependencies = [
     # so. test_youtube_shorts.py asserts the package is installed for that reason.
     "sentry-sdk>=3.0.2",
     "tzdata>=2026.6",
-    "uvicorn[standard]>=0.55.0",
+    "uvicorn[standard]>=0.56.0",
 ]
 
 [tool.ruff]
