@@ -37,7 +37,7 @@ dependencies = [
     # working on every developer machine — the /api/youtube-shorts/daily handler would
     # 500 for every zone except UTC, and nothing short of running the image would say
     # so. test_youtube_shorts.py asserts the package is installed for that reason.
-    "sentry-sdk>=3.0.2",
+    "sentry-sdk>=3.1.0",
     "tzdata>=2026.6",
     "uvicorn[standard]>=0.56.0",
 ]
