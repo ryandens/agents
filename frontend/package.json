@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@ai-sdk/react": "^4.0.200",
-    "@sentry/browser": "^11.25.0",
+    "@sentry/browser": "^11.27.0",
     "ai": "^7.1.4",
     "next": "16.5.1",
     "react": "19.3.1",
