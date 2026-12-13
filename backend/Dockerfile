@@ -52,7 +52,7 @@ RUN find out -type f -name '*.map' -delete
 FROM cgr.dev/chainguard/python:latest-dev@sha256:d3a936559d7eb2e065acf7922094f2e256655cd72876527ed9603ee7398f3626 AS builder
 
 USER root
-COPY --from=ghcr.io/astral-sh/uv:0.13.14@sha256:c27ad011934a5ce853963fef628d402706dac38f6621bf9ccdae416e8fb225e8 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /usr/local/bin/uv
 COPY --from=socket-target --chmod=0755 /sfw /usr/local/bin/sfw
 COPY dagger/socket-firewall/src/socket_firewall/checksums.sha256 /tmp/sfw-checksums
 
