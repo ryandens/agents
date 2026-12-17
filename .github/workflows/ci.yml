@@ -24,7 +24,7 @@ jobs:
           fetch-depth: 0
 
       - name: Install Nix
-        uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+        uses: DeterminateSystems/determinate-nix-action@cd3e3d6d91e9e7ba9b416a3ad5e5ea1fbc2c072f # v3.25.0
 
       - name: Run checks and export reports
         id: checks
@@ -43,14 +43,14 @@ jobs:
 
       - name: Upload results to GitHub code scanning
         if: ${{ !cancelled() && hashFiles('reports/datadog/results.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: reports/datadog/results.sarif
           category: datadog-static-analyzer
 
       - name: Upload OpenGrep findings
         if: ${{ !cancelled() && hashFiles('reports/opengrep/results.sarif') != '' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: reports/opengrep/results.sarif
           category: opengrep
@@ -76,7 +76,7 @@ jobs:
 
       - name: Upload Trivy results to GitHub code scanning
         if: ${{ !cancelled() && steps.trivy.outcome == 'success' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy-results.sarif
           category: trivy-container
