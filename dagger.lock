@@ -25,6 +25,7 @@
 ["","oci-sha",["docker.io/library/python:3.15-slim"],"sha256:e97b88e416c3c01eb427b21fd8cd3ebf006e6ee38afcfcc3cae1c54ee2ab0a75"]
 ["","oci-sha",["ghcr.io/astral-sh/ruff:0.17.4"],"sha256:c4b7e7a87e4b07d66b569dd2e6b2ce5a25e38be91dd664dc49b9882be27acd9b"]
 ["","oci-sha",["ghcr.io/astral-sh/ruff:0.17.6"],"sha256:2671e9bf3e50c24a88e731f209f9bf01c0360da6857ae36bca680b222efc3528"]
+["","oci-sha",["ghcr.io/astral-sh/ruff:0.17.7"],"sha256:4f73d03f5f22c169f1f2231c6e57f2122e2cd3d7079d2dcd373dd56ee8601e99"]
 ["","oci-sha",["ghcr.io/astral-sh/uv:python3.14-alpine"],"sha256:df6ea28f3caf5eb77ebae34d38e9b177b41a4e58ee963b1cbc5c8c1c92710238"]
 ["","oci-sha",["ghcr.io/datadog/datadog-static-analyzer:0.9.11"],"sha256:ca189be035a26e0f51969f5cf9ec7c7b64a293efa1281968fb1e30cdfdab9eeb"]
 ["","vanity-url",["https://dagger.io/sdk/python/runtime"],"https://github.com/dagger/python-sdk/runtime"]

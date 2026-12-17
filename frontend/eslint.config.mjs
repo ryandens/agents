@@ -7,6 +7,17 @@ const eslintConfig = defineConfig([
   ...nextTs,
 
   {
+    files: ["**/*.{ts,tsx,mts,cts}"],
+    languageOptions: {
+      parserOptions: {
+        projectService: {
+          EXPERIMENTAL_backend: "tsgo",
+        },
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  },
+  {
     settings: {
       react: {
         version: "19.2",
