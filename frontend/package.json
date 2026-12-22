@@ -11,9 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ai-sdk/react": "^4.0.212",
+    "@ai-sdk/react": "^4.0.213",
     "@sentry/browser": "^11.28.0",
-    "ai": "^7.1.16",
+    "ai": "^7.1.17",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
