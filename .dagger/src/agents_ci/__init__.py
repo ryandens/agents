@@ -158,6 +158,7 @@ async def _frontend(source: Directory, *, policy_run: str | None = None) -> Cont
                     "frontend/package.json",
                     "frontend/pnpm-lock.yaml",
                     "frontend/pnpm-workspace.yaml",
+                    "frontend/.pnpmfile.cjs",
                 ],
             ),
         )

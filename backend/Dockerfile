@@ -28,7 +28,7 @@ COPY dagger/socket-firewall/src/socket_firewall/checksums.sha256 /tmp/sfw-checks
 ENV PNPM_HOME="/pnpm" \
     PATH="/opt/pnpm:/pnpm:$PATH"
 
-COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml frontend/.pnpmfile.cjs ./
 
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     checksum="$(sha256sum /usr/local/bin/sfw | cut -d ' ' -f1)" && \
