@@ -6,8 +6,8 @@
       "sourceType": "github"
     },
     "open-code-review-delegate": {
-      "commit": "22cfc246eec3436e19716c3f2af8a3d7a4bbbf38",
-      "computedHash": "d3e445be2d49015039f3f03a304baa2816f6d8ed83afff635e240b0ba8b68861",
+      "commit": "6b811e1eb01efb9dc5512e2c879af69ae5db1af3",
+      "computedHash": "3b33d818e62d8bcb7910fce51ade01f8858c37375df45a0614fd4bc64d4892e4",
       "skillPath": "skills/open-code-review-delegate/SKILL.md",
       "source": "alibaba/open-code-review",
       "sourceType": "github"
