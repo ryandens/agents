@@ -56,7 +56,7 @@ Linux tests use synthetic Safari databases and need no privacy permissions.
 - Ruff lint fixes and formatting through the pinned typesafe-ai module.
   `dagger generate` applies changes; `dagger check` fails when lint fixes or formatting changes are unapplied.
   The module detects Ruff from `uv.lock` and excludes vendored SDK/client code.
-- Independent pytest, ESLint, Vitest and frontend-build checks.
+- Independent pytest, ESLint, Vitest, frontend-typecheck and frontend-build checks.
 - Datadog and OpenGrep policy checks covering the same full source locally and in CI.
 - Actionlint, ShellCheck and pyflakes for GitHub Actions workflows.
 - Renovate repository configuration validation using its pinned official image.
@@ -87,8 +87,15 @@ publishing. Failure contracts exercise these dependency edges.
 frontend tree, Dockerfile, Docker ignore file and Socket checksums. The release
 images use the same Dockerfile with the backend and Python workspace inputs
 included in their context. Dagger assembles the Dockerfile's runtime stage with
-the static export and excludes source maps. Frontend lint and tests share a
+the static export and excludes source maps. Frontend lint, type checks and tests share a
 native test container.
+
+The `frontend-typecheck` check runs `next typegen` followed by TypeScript 7's
+`tsc --noEmit`. The `@typescript/native` alias supplies both `tsc` and ESLint's
+experimental tsgo backend. Next.js and ESLint still import `typescript`, which
+resolves to `@typescript/typescript6` and provides the separate `tsc6` command.
+
+
 The Dockerfile preserves `/src/.next/cache` in a BuildKit cache mount for source-edit
 rebuilds. Next.js 16.4.5 enables its Turbopack filesystem cache by default. Only
 compiler state is mounted: `/src/out` stays in the build layer for export and image

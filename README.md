@@ -787,7 +787,7 @@ just db-psql        # psql shell on it
 just db-tunnel      # forward a local port to Aurora through the instance (SSM)
 just db-bootstrap   # one-time: create the IAM-authenticated role in Aurora
 
-dagger check --generated=false --check frontend-test --check frontend-lint
+dagger check --generated=false --check frontend-test --check frontend-lint --check frontend-typecheck
 just frontend-build # materialize the static export for host serving
 dagger check --generated=false --check cli-test
 ```
