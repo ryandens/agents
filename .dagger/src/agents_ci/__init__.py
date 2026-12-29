@@ -505,6 +505,7 @@ class AgentsCi:
             (blocked.backend_test, "python"),
             (blocked.cli_test, "cli"),
             (blocked.frontend_lint, "frontend"),
+            (blocked.frontend_typecheck, "frontend"),
             (blocked.frontend_test, "frontend"),
             (blocked.frontend_dist, "frontend"),
             (blocked.image, "python"),
@@ -582,6 +583,11 @@ class AgentsCi:
     @function
     async def frontend_lint(self) -> None:
         await (await self._frontend()).with_exec(["pnpm", "run", "lint"]).stdout()
+
+    @check
+    @function
+    async def frontend_typecheck(self) -> None:
+        await (await self._frontend()).with_exec(["pnpm", "run", "typecheck"]).stdout()
 
     @check
     @function
