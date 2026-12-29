@@ -3,7 +3,7 @@
 Started November 9, 2026. Preserve fresh Socket policy enforcement, full-source
 security analysis, generated-code checks and both production architectures.
 
-## Current priorities (reviewed November 16, 2026)
+## Current priorities (reviewed December 29, 2026)
 
 Optimize measured CI wall time while preserving every check, fresh policy gates,
 report exports and both production architectures. Keep direct Dagger CLI entry
@@ -11,10 +11,11 @@ points and Dagger-native composition. Do not add a host runner or Just wrapper.
 
 ### Repository state verified in this review
 
-- Clean checkout on `main`, reviewed at `5771735`; the detached-checkout and active
+- Clean checkout on `main`, reviewed at `67955b7`; the detached-checkout and active
   worktree instructions below are historical, not current working instructions.
-- `.dagger-version` still pins beta.25. `dagger.toml` now selects Python SDK v1.8.0;
-  the previous SDK v1.7.0 statement is historical. No pins changed in this review.
+- `.dagger-version` pins v1.0.0-beta.26 and `dagger.toml` selects Python SDK
+  v1.9.0. #631 narrowed the frontend build context. #768 added
+  `frontend-typecheck` (TypeScript 7.1 alongside 6), bringing discovery to 21.
 - CI already runs `dagger api call ci export` once for checks and both reports.
   It enforces `reports/exit-code` separately and uploads available SARIF after
   failures. Preserve this contract. Main also exports an AMD64 image in a second
@@ -26,6 +27,36 @@ points and Dagger-native composition. Do not add a host runner or Just wrapper.
   Changing `dagger check -j` will not tune this CI entry point.
 - CI supplies `DAGGER_CLOUD_TOKEN`, but the workflow alone does not establish
   which engine/cache service is active or whether cache volumes survive jobs.
+
+### December 29 Actions baseline and next run
+
+Successful ubuntu-latest jobs, in seconds from Actions step timestamps. PR
+revisions are head SHAs. Export includes Nix development shell startup.
+
+| Run | Revision | Job | Install Nix | Checks + reports | Image export | Trivy |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| [PR](https://github.com/ryandens/agents/actions/runs/52564909366) | b705913 | 347 | 9 | [311](https://dagger.cloud/ryandens/traces/89b26546013a5a03bbaf46227c0edb9d) | — | — |
+| [PR](https://github.com/ryandens/agents/actions/runs/52563254037) | 6793783 | 358 | 11 | [318](https://dagger.cloud/ryandens/traces/e9d957837254e970dc90cd04270ad91a) | — | — |
+| [PR](https://github.com/ryandens/agents/actions/runs/52561260631) | 459160b | 290 | 8 | [258](https://dagger.cloud/ryandens/traces/bf0b82df864aaf1a01c6d09143359e42) | — | — |
+| [main](https://github.com/ryandens/agents/actions/runs/52564426151) | a57a458 | 384 | 9 | [302](https://dagger.cloud/ryandens/traces/52d9837aec9dc36bb869eed534f13ba8) | [26](https://dagger.cloud/ryandens/traces/7a46bc796d4fec921cb58307019f69de) | 11 |
+
+PR medians were 347 s overall and 311 s for export. These revisions span
+different workloads and predate the #768 merge. Use them for context only.
+
+Once available on the default branch, dispatch **Dagger cache benchmark**
+once on the revision under test. It runs four full exports at parallel=2 in
+two serial jobs. Compare the first pass of each job for cross-job reuse and
+each second pass against its own first pass for local reuse. Keep reports
+outside the checkout so they cannot change the second pass's source digest.
+The probe runs after each timed export and may warm CLI initialization.
+
+Check the job summaries, compare both jobs' check URIs and record engine IDs
+and cache settings from the logs or traces. The second pass should see its
+own first marker. A marker from the other job demonstrates persistence of
+the probe volume only. Missing markers may also indicate eviction or engine
+routing. Locally the second invocation saw `a-1`. Hosted persistence remains
+unverified. Compare trace hits for dependency installation, frontend compilation
+and ARM64 steps separately before moving to the scheduler experiment.
 
 ### Ordered experiments and acceptance criteria
 
@@ -120,7 +151,7 @@ cross-job compiler-cache hit merely from a cached build layer.
 **5. Preserve native semantics while reducing orchestration.** The current CI
 aggregate is a deliberate adaptation of Dagger's normal `dagger check` entry point.
 Its raw TOML parsing and synthetic Workspace have the portability limits described
-below. Prefer effective configuration/native APIs, validated on beta.25, before
+below. Prefer effective configuration/native APIs, validated on beta.26, before
 supporting selected environments or additional CLI filtering. Do not resurrect the
 rejected Python/GraphQL host runner. Consider same-session main image export only
 if traces show savings beyond unavoidable tar export and fresh policy evaluation.
@@ -131,7 +162,7 @@ Keep export/upload failures and saved check status authoritative.
 For each small implementation PR, record before/after median, range and absolute
 seconds across at least three comparable runs, plus trace evidence explaining the
 change. Keep PR and main results separate. Check discovery must match the baseline
-identities (previously 20), with full-source security analysis, generated staleness,
+identities (currently 21), with full-source security analysis, generated staleness,
 policy contracts and both images intact. Compare selected checks first, then run
 the full suite for behavioral changes. Documentation-only reviews need no builds.
 No CI speedup is claimed by this plan revision.
@@ -571,7 +602,7 @@ are the explicit saved-status contract and the repository-specific workspace
 workaround, rather than `asyncio.gather` or returning a Directory. PR #570 subsequently merged;
 configuration portability remains a follow-up before broader reuse.
 
-## Frontend build-cache benchmark (active)
+## Frontend build-cache benchmark (November 11, historical)
 
 The frontend Docker stage caches pnpm downloads but currently writes Next.js's
 compiler cache into a disposable image layer. A source edit invalidates that layer.
