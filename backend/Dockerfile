@@ -49,7 +49,7 @@ RUN find out -type f -name '*.map' -delete
 
 
 # Build with the same Python minor and distribution as the runtime image.
-FROM cgr.dev/chainguard/python:latest-dev@sha256:b9cabe396188a17d474a24306eef77ae8301e4364fa4f6104eec458ffb99eb10 AS builder
+FROM cgr.dev/chainguard/python:latest-dev@sha256:ddadf277d6c6b976870f996a390e1fc912e3a7f685d83a75182f42a739027f89 AS builder
 
 USER root
 COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /usr/local/bin/uv
@@ -72,7 +72,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     awk '{print $1}' /tmp/sfw-checksums | grep -Fx "$checksum" && \
     sfw uv sync --locked --package agents --no-dev --no-install-workspace
 
-FROM cgr.dev/chainguard/python:latest@sha256:eab23edc9a9c42351600f625c2270b784dd114dc90af8f0ae3ec37436f9f6af9 AS runtime
+FROM cgr.dev/chainguard/python:latest@sha256:07df561794ce9b796f55ec89c29de77550fdf758c666790822d8dd7485aa70f3 AS runtime
 
 WORKDIR /app
 
